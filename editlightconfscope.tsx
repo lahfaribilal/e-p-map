@@ -4,7 +4,7 @@ import { createRoot } from "react-dom/client";
 import { client } from "./client";
 import EditLightConfScopeConfig from "./editlightconfscope.config";
 import {
-  ROLE_LABEL, ROLES, errText, loadModule, loadEcus, loadDetectionTypes, savedRoles, saveScope,
+  ROLE_LABEL, ROLES, errText, loadSelectedProject, loadEcus, loadDetectionTypes, savedRoles, saveScope,
   type Ecu, type ModuleInfo, type Role,
 } from "./editlightconfscope";
 import "./editlightconfscope.css";
@@ -12,8 +12,10 @@ import "./editlightconfscope.css";
 const useWidgetContext = useFoundryWidgetContext.withTypes<typeof EditLightConfScopeConfig>();
 const sameRoles = (a: Record<string, Role>, b: Record<string, Role>) => Object.keys(a).length === Object.keys(b).length && Object.keys(a).every((k) => a[k] === b[k]);
 
-function ScopeEditor({ moduleKey }: { moduleKey: string }) {
+function ScopeEditor({ project }: { project: ModuleInfo }) {
   const { parameters, emitEvent } = useWidgetContext();
+  // Refreshing the same selection must not reset unsaved roles.
+  const initialProject = useRef(project).current;
 
   const [mod, setMod] = useState<ModuleInfo | null>(null);
   const [ecus, setEcus] = useState<Ecu[]>([]);
@@ -35,11 +37,10 @@ function ScopeEditor({ moduleKey }: { moduleKey: string }) {
   }, []);
 
   const load = useCallback(async () => {
-    if (!moduleKey) return;
     setLoading(true);
     setError("");
     try {
-      const m = await loadModule(moduleKey);
+      const m = initialProject;
       const list = await loadEcus(m.container ? m.modules.map((x) => x.project) : [m.project]);
       const [t, s] = await Promise.all([loadDetectionTypes(list), Promise.resolve(savedRoles(m, list))]);
       if (!active.current) return;
@@ -55,7 +56,7 @@ function ScopeEditor({ moduleKey }: { moduleKey: string }) {
     } finally {
       if (active.current) setLoading(false);
     }
-  }, [moduleKey]);
+  }, [initialProject]);
   useEffect(() => void load(), [load]);
 
   /** Detection parameters only: the draft roles stay as they are (back from an ECU mapping). */
@@ -129,8 +130,6 @@ function ScopeEditor({ moduleKey }: { moduleKey: string }) {
       if (active.current) setSaving(false);
     }
   };
-
-  if (!moduleKey) return <div className="lc-card"><p className="lc-empty">Bind the parameter “Project module (primary key)” to choose the project.</p></div>;
 
   return (
     <div className="lc-card">
@@ -232,8 +231,40 @@ function ScopeEditor({ moduleKey }: { moduleKey: string }) {
 // Remount for a different selected project so stale requests cannot replace its draft.
 function EditLightConfScope() {
   const { parameters } = useWidgetContext();
-  const moduleKey = String(parameters.values.moduleKey ?? "").trim();
-  return <ScopeEditor key={moduleKey} moduleKey={moduleKey} />;
+  const objectSet = parameters.values.selectedProject?.objectSet;
+  const [selection, setSelection] = useState<{
+    objectSet: typeof objectSet;
+    project: ModuleInfo | null;
+    error: string;
+  }>({ objectSet: undefined, project: null, error: "" });
+
+  useEffect(() => {
+    let current = true;
+    if (!objectSet) {
+      setSelection({ objectSet: undefined, project: null, error: "" });
+      return;
+    }
+    void loadSelectedProject(objectSet).then(
+      (project) => { if (current) setSelection({ objectSet, project, error: "" }); },
+      (error: unknown) => { if (current) setSelection({ objectSet, project: null, error: errText(error) }); },
+    );
+    return () => { current = false; };
+  }, [objectSet]);
+
+  if (!objectSet) return <div className="lc-card"><p className="lc-empty">Bind “Selected Project” to an object set containing the opened Project Module.</p></div>;
+  const pending = selection.objectSet !== objectSet;
+  return (
+    <>
+      {pending && <div className="lc-card"><p className="lc-empty" role="status">Loading selected Project…</p></div>}
+      {!pending && selection.error && <div className="lc-card"><p className="lc-error" role="alert">{selection.error}</p></div>}
+      {!pending && !selection.error && !selection.project && <div className="lc-card"><p className="lc-empty">Select a Project Module to edit its light configuration scope.</p></div>}
+      {selection.project && (
+        <div hidden={pending} style={{ height: "100%" }}>
+          <ScopeEditor key={selection.project.pk} project={selection.project} />
+        </div>
+      )}
+    </>
+  );
 }
 
 /* ================================================================== */

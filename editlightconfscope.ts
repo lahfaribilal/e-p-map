@@ -4,6 +4,7 @@ import {
   VeomEcuParameterDefinitions, VeomEcuProjectMapping, VeomProjectModule,
 } from "@custom-widget/sdk";
 import { client } from "./client";
+import type { ObjectSet } from "@osdk/api";
 /* ================================================================== */
 /* Property names (the only place to adjust)                           */
 /* ================================================================== */
@@ -89,20 +90,15 @@ async function collect<T>(iter: AsyncIterable<T>): Promise<T[]> {
 /* Data                                                                */
 /* ================================================================== */
 
-export async function loadModule(key: string): Promise<ModuleInfo> {
-  let o: any = null;
-  try {
-    o = await q(VeomProjectModule).fetchOne(key);
-  } catch {
-    /* not a primary key: looked up by project name below */
+/** Read the host's selection directly; never silently choose one of several projects. */
+export async function loadSelectedProject(objectSet: ObjectSet<VeomProjectModule>): Promise<ModuleInfo | null> {
+  const page = await objectSet.fetchPage({ $pageSize: 2 });
+  if (page.data.length > 1 || page.nextPageToken) {
+    throw new Error("Select exactly one Project Module to edit its light configuration scope.");
   }
-  if (!o) {
-    for (const p of PROP.moduleProject) {
-      const rows = await collect<any>(q(VeomProjectModule).where({ [p]: { $eq: key } }).asyncIter());
-      if (rows.length) { o = rows[0]; break; }
-    }
-  }
-  if (!o) throw new Error(`Project module "${key}" not found.`);
+  const o = page.data[0];
+  if (!o) return null;
+  const key = String(o.$primaryKey);
   const conf = pick(o, PROP.moduleConfScope);
   const fac = pick(o, PROP.moduleFacultative);
   const linked = asList(pick(o, PROP.moduleLinked));

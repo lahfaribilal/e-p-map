@@ -41,6 +41,9 @@
         <option value="full">Module · existing full scope</option>
         <option value="none">Module · all out of scope</option>
         <option value="ready">Module · detection configured</option>
+        <option value="unbound">Selected Project · not bound</option>
+        <option value="empty">Selected Project · empty set</option>
+        <option value="multiple">Selected Project · multiple Projects</option>
       </select>
     </label>
     <label>Preview width
@@ -49,6 +52,7 @@
   </nav>
   <p class="preview-help">Try changing ECU roles, opening a missing-parameter mapping, and saving or cancelling. Changes stay in this preview until you switch scenario or reload.</p>
   <main class="preview-stage" id="stage">
+    <section class="lc-card" id="selection-state" hidden><p class="lc-empty" id="selection-message" role="status"></p></section>
     <section class="lc-card" id="editor" aria-labelledby="scope-title">
       <header class="lc-head">
         <div><h2 id="scope-title">Edit Light Conf Scope</h2><p class="lc-project"><span class="lc-module" id="project-kind"></span><span id="project-name"></span></p></div>
@@ -102,6 +106,20 @@
 
     function loadScenario() {
       const scenario = get("scenario").value;
+      const selectionMessages = {
+        unbound: "Bind “Selected Project” to an object set containing the opened Project Module.",
+        empty: "Select a Project Module to edit its light configuration scope.",
+        multiple: "Select exactly one Project Module to edit its light configuration scope.",
+      };
+      get("selection-state").hidden = !selectionMessages[scenario];
+      if (selectionMessages[scenario]) {
+        get("editor").hidden = true;
+        get("project-summary").hidden = true;
+        get("selection-message").textContent = selectionMessages[scenario];
+        get("selection-message").className = scenario === "multiple" ? "lc-error" : "lc-empty";
+        get("selection-message").setAttribute("role", scenario === "multiple" ? "alert" : "status");
+        return;
+      }
       container = scenario === "container";
       ecus = ["FPAS", "CVM", "BCM", "EPLU", "DAE", "ESM"].map((name, index) => ({
         id: "ecu-" + index, name, family: families[index], module: index < 3 ? "ADAS_Foundry_T2" : "Body_Module",

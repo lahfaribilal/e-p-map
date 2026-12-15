@@ -1,7 +1,8 @@
 import { defineConfig } from "@osdk/widget.client";
+import { VeomProjectModule } from "@custom-widget/sdk";
 
 /**
- * Bind moduleKey to the selected Project Module primary key.
+ * Bind selectedProject to an object set containing exactly the opened Project Module.
  * openMapping: open mappingToOpen in a mapping overlay, preserving this widget.
  * When the mapping closes, increment mappingRefreshKey to refresh the warning.
  * scopeSaved: refresh host data and close the scope overlay.
@@ -16,7 +17,11 @@ export default defineConfig({
   description: "Assign Required, Optional or Out of scope to each linked ECU.",
   type: "workshop",
   parameters: {
-    moduleKey: { displayName: "Project primary key", type: "string" },
+    selectedProject: {
+      displayName: "Selected Project",
+      type: "objectSet",
+      allowedType: VeomProjectModule,
+    },
     mappingToOpen: { displayName: "ECU mapping to open (primary key)", type: "string" },
     mappingRefreshKey: { displayName: "Mapping return refresh counter", type: "number" },
     result: { displayName: "Result (saved | cancelled)", type: "string" },
