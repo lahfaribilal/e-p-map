@@ -1,7 +1,7 @@
 import { FoundryWidget, useFoundryWidgetContext } from "@osdk/widget.client-react";
 import { Component, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
-import { client } from "../client";
+import { client } from "./client";
 import EditLightConfScopeConfig from "./editlightconfscope.config";
 import {
   ROLE_LABEL, ROLES, errText, loadModule, loadEcus, loadDetectionTypes, savedRoles, saveScope,

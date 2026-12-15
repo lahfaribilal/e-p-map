@@ -3,8 +3,7 @@ import {
   chooseEcu, ecuConfFaculativeScope, linkToEcu, programEcuConfFacultativeScope,
   VeomEcuParameterDefinitions, VeomEcuProjectMapping, VeomProjectModule,
 } from "@custom-widget/sdk";
-// Place this folder beside the existing client.ts in your Foundry source tree.
-import { client } from "../client";
+import { client } from "./client";
 /* ================================================================== */
 /* Property names (the only place to adjust)                           */
 /* ================================================================== */

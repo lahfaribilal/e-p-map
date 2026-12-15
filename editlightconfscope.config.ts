@@ -7,7 +7,7 @@ import { defineConfig } from "@osdk/widget.client";
  * scopeSaved: refresh host data and close the scope overlay.
  * scopeCancelled: close the scope overlay.
  *
- * Existing client, SDK, Vite and Foundry configuration belong to the host project.
+ * client.ts belongs to this widget; SDK, Vite and Foundry configuration come from the host project.
  * Register editlightconfscope.html as another Vite HTML build input.
  */
 export default defineConfig({
