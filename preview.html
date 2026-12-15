@@ -1,0 +1,212 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Preview · Edit Light Conf Scope</title>
+  <link rel="stylesheet" href="./editlightconfscope.css">
+  <style>
+    [hidden] { display: none !important; }
+    body { height: auto; min-height: 100vh; background: #edf1f5; font: 14px/1.5 system-ui, sans-serif; color: #233344; }
+    .preview-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 24px; padding: 14px 24px; background: #fff; border-bottom: 1px solid #d7dfe7; }
+    .preview-label { color: #176345; background: #dff3ea; border-radius: 4px; padding: 3px 8px; font-size: 12px; font-weight: 700; }
+    .preview-bar label { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+    select { font: inherit; padding: 5px 8px; border: 1px solid #c8d2dc; border-radius: 4px; background: #fff; color: inherit; }
+    .preview-help { max-width: 900px; margin: 20px auto 12px; padding: 0 18px; color: #506478; font-size: 13px; }
+    .preview-stage { width: min(calc(100% - 32px), 900px); margin: 0 auto 32px; transition: width .2s; }
+    .preview-stage.narrow { width: min(calc(100% - 32px), 390px); }
+    #editor { height: min(720px, calc(100dvh - 170px)); min-height: 400px; box-shadow: 0 10px 30px #23334415; }
+    #project-summary { padding: 24px; border: 1px solid #d7dfe7; border-radius: 8px; background: #fff; }
+    #project-summary h1 { font-size: 20px; margin: 0 0 8px; }
+    #project-summary ul { padding-left: 20px; }
+    #mapping { width: min(calc(100% - 32px), 590px); padding: 0; border: 0; border-radius: 8px; color: inherit; }
+    #mapping::backdrop { background: #2231418a; }
+    #mapping .lc-card { min-height: 0; height: auto; max-height: calc(100dvh - 32px); }
+    #mapping input { width: 16px; height: 16px; accent-color: #1b5995; }
+    #mapping table { min-width: 0; }
+    #mapping td:last-child { text-align: center; }
+    .preview-stage.narrow #scope-table { min-width: 560px; }
+    .preview-stage.narrow .lc-head, .preview-stage.narrow .lc-body, .preview-stage.narrow .lc-foot { padding-left: 12px; padding-right: 12px; }
+    .preview-stage.narrow .lc-project { overflow-wrap: anywhere; }
+    @media (prefers-reduced-motion: reduce) { .preview-stage { transition: none; } }
+  </style>
+</head>
+<body>
+  <nav class="preview-bar" aria-label="Preview controls">
+    <span class="preview-label">Interactive preview · sample data</span>
+    <label>Project scenario
+      <select id="scenario">
+        <option value="module">Module · saved roles</option>
+        <option value="container">Container · linked modules</option>
+        <option value="full">Module · existing full scope</option>
+        <option value="none">Module · all out of scope</option>
+        <option value="ready">Module · detection configured</option>
+      </select>
+    </label>
+    <label>Preview width
+      <select id="width"><option value="wide">Wide</option><option value="narrow">Narrow</option></select>
+    </label>
+  </nav>
+  <p class="preview-help">Try changing ECU roles, opening a missing-parameter mapping, and saving or cancelling. Changes stay in this preview until you switch scenario or reload.</p>
+  <main class="preview-stage" id="stage">
+    <section class="lc-card" id="editor" aria-labelledby="scope-title">
+      <header class="lc-head">
+        <div><h2 id="scope-title">Edit Light Conf Scope</h2><p class="lc-project"><span class="lc-module" id="project-kind"></span><span id="project-name"></span></p></div>
+        <button type="button" class="lc-icon" id="close-scope" aria-label="Close and discard changes">×</button>
+      </header>
+      <div class="lc-body">
+        <p class="lc-note">Required ECUs must match. Optional ECUs are checked when the expected and observed references are available.</p>
+        <p class="lc-note" id="container-note" hidden>Mappings with the same ECU name share a role across linked modules.</p>
+        <div class="lc-grid">
+          <table id="scope-table" aria-label="Light detection by ECU">
+            <thead><tr><th scope="col">ECU</th><th scope="col" id="module-heading">Module</th><th scope="col">Parameters enabled for detection</th><th scope="col">Light detection</th></tr></thead>
+            <tbody id="scope-rows"></tbody>
+          </table>
+        </div>
+        <p class="lc-note lc-setup"><strong>Detection parameters.</strong> In each in-scope ECU mapping, enable the parameters xCode should use to compare software references.</p>
+        <p class="lc-note lc-warnline" id="empty-selection" role="status" hidden>Set at least one ECU to Required or Optional to save the scope.</p>
+        <section class="lc-warning" id="warning" aria-labelledby="warning-title" hidden>
+          <span class="lc-warning-icon" aria-hidden="true">!</span>
+          <div><p class="lc-warning-title" id="warning-title">Detection parameters missing</p><p class="lc-warning-text" id="warning-text"></p><ul class="lc-links" id="mapping-links"></ul></div>
+        </section>
+        <span class="lc-sr" role="status" id="warning-status"></span>
+      </div>
+      <footer class="lc-foot"><span class="lc-dirty" id="dirty" hidden>Unsaved changes</span><button type="button" class="lc-btn" id="cancel-scope">Cancel</button><button type="button" class="lc-btn primary" id="save-scope">Save scope</button></footer>
+    </section>
+    <section id="project-summary" hidden>
+      <h1 id="summary-title"></h1><p id="result" role="status"></p><ul id="saved-roles"></ul><button type="button" class="lc-btn primary" id="reopen">Edit Light Conf Scope</button>
+    </section>
+  </main>
+  <dialog id="mapping" aria-labelledby="mapping-title">
+    <section class="lc-card">
+      <header class="lc-head"><h2 id="mapping-title">ECU Mapping</h2><button type="button" class="lc-icon" id="close-mapping" aria-label="Back to scope">×</button></header>
+      <div class="lc-body"><p class="lc-note">Select the parameters to use for configuration detection.</p><div class="lc-grid"><table aria-label="ECU parameter definitions"><thead><tr><th scope="col">Parameter type</th><th scope="col">Use for Conf Detection</th></tr></thead><tbody id="parameter-rows"></tbody></table></div></div>
+      <footer class="lc-foot"><button type="button" class="lc-btn" id="back-mapping">Back</button><button type="button" class="lc-btn primary" id="save-mapping">Save parameters</button></footer>
+    </section>
+  </dialog>
+  <script>
+    // Preview-only sample state. The production entry point is editlightconfscope.html.
+    const get = (id) => document.getElementById(id);
+    const labels = { required: "Required", optional: "Optional", out: "Out of scope" };
+    const families = ["Parking Assistance Controller", "Camera Controller", "Body Control Module", "Parking Lock Controller", "Electric Power Steering Controller", "Drive Selector Controller"];
+    let ecus, saved, draft, container, mappingEcu, mappingTrigger;
+
+    function element(tag, text, className) {
+      const node = document.createElement(tag);
+      if (text !== undefined) node.textContent = text;
+      if (className) node.className = className;
+      return node;
+    }
+    function detectionTypes(ecu) { return ecu.parameters.filter((p) => p.enabled).map((p) => p.type); }
+    function roleLabel(ecu) { return ecu.name + (container ? " (" + ecu.module + ")" : ""); }
+
+    function loadScenario() {
+      const scenario = get("scenario").value;
+      container = scenario === "container";
+      ecus = ["FPAS", "CVM", "BCM", "EPLU", "DAE", "ESM"].map((name, index) => ({
+        id: "ecu-" + index, name, family: families[index], module: index < 3 ? "ADAS_Foundry_T2" : "Body_Module",
+        parameters: [
+          { type: "Software", enabled: scenario === "ready" || [0, 2, 4].includes(index) },
+          { type: "Calibration", enabled: scenario === "ready" || index === 2 },
+        ],
+      }));
+      if (container) ecus.push({ ...ecus[0], id: "ecu-6", module: "Body_Module", parameters: [{ type: "Software", enabled: true }] });
+      saved = Object.fromEntries(ecus.map((ecu, index) => [ecu.id, scenario === "none" ? "out" : scenario === "full" ? "required" : index === 0 || index === 6 ? "optional" : index < 3 ? "required" : "out"]));
+      get("project-kind").textContent = container ? "Container" : "Module";
+      get("project-name").textContent = container ? "ADAS_Program · 2 linked modules" : "ADAS_Foundry_T2";
+      get("module-heading").hidden = !container;
+      get("container-note").hidden = !container;
+      openScope();
+    }
+
+    function renderRows() {
+      const rows = ecus.map((ecu) => {
+        const row = element("tr");
+        const name = element("th", ecu.name); name.scope = "row"; name.append(element("small", ecu.family)); row.append(name);
+        if (container) row.append(element("td", ecu.module, "lc-proj"));
+        const typesCell = element("td"); typesCell.dataset.types = ecu.id; row.append(typesCell);
+        const choices = element("fieldset", undefined, "lc-roles");
+        choices.append(element("legend", "Light detection role for " + roleLabel(ecu), "lc-sr"));
+        Object.entries(labels).forEach(([role, label]) => {
+          const option = element("label", undefined, "lc-role " + role);
+          const input = element("input", undefined, "lc-sr");
+          Object.assign(input, { type: "radio", name: "role-" + ecu.id, value: role, checked: draft[ecu.id] === role });
+          input.addEventListener("change", () => {
+            ecus.filter((other) => other.name === ecu.name).forEach((other) => { draft[other.id] = role; });
+            updateScope();
+          });
+          option.append(input, element("span", label)); choices.append(option);
+        });
+        const cell = element("td"); cell.append(choices); row.append(cell);
+        return row;
+      });
+      get("scope-rows").replaceChildren(...rows);
+      updateScope();
+    }
+
+    function updateScope() {
+      ecus.forEach((ecu) => {
+        document.querySelectorAll('input[name="role-' + ecu.id + '"]').forEach((input) => { input.checked = input.value === draft[ecu.id]; });
+        const cell = document.querySelector('[data-types="' + ecu.id + '"]');
+        const types = detectionTypes(ecu);
+        if (types.length) {
+          const tags = element("span", undefined, "lc-tags"); tags.append(...types.map((type) => element("span", type, "lc-tag"))); cell.replaceChildren(tags);
+        } else cell.replaceChildren(element("span", "None enabled", draft[ecu.id] === "out" ? "lc-none" : "lc-none lc-flag"));
+      });
+      const inScope = ecus.filter((ecu) => draft[ecu.id] !== "out");
+      const missing = inScope.filter((ecu) => detectionTypes(ecu).length === 0);
+      get("empty-selection").hidden = inScope.length > 0;
+      get("save-scope").disabled = inScope.length === 0;
+      get("dirty").hidden = ecus.every((ecu) => draft[ecu.id] === saved[ecu.id]);
+      get("warning").hidden = missing.length === 0;
+      get("warning-text").textContent = missing.length === 1 ? "No parameter is enabled for detection in this ECU mapping." : "No parameter is enabled for detection in these ECU mappings.";
+      get("mapping-links").replaceChildren(...missing.map((ecu) => {
+        const li = element("li"); const button = element("button", "Open " + roleLabel(ecu) + " mapping"); button.type = "button";
+        button.addEventListener("click", () => openMapping(ecu, button)); li.append(button); return li;
+      }));
+      const refreshItem = element("li"); const refresh = element("button", "Refresh", "lc-refresh"); refresh.type = "button"; refresh.addEventListener("click", updateScope); refreshItem.append(refresh); get("mapping-links").append(refreshItem);
+      get("warning-status").textContent = missing.length ? "Detection parameters missing for " + missing.map(roleLabel).join(", ") + "." : "";
+    }
+
+    function openScope() {
+      draft = { ...saved }; get("project-summary").hidden = true; get("editor").hidden = false; renderRows();
+    }
+    function closeScope(save) {
+      if (save) saved = { ...draft }; else draft = { ...saved };
+      get("editor").hidden = true; get("project-summary").hidden = false;
+      get("summary-title").textContent = container ? "Container ADAS_Program" : "Module ADAS_Foundry_T2";
+      get("result").textContent = save ? "Scope saved in this preview." : "Unsaved role changes discarded.";
+      get("saved-roles").replaceChildren(...ecus.map((ecu) => element("li", roleLabel(ecu) + " — " + labels[saved[ecu.id]])));
+      get("reopen").focus();
+    }
+    function openMapping(ecu, trigger) {
+      mappingEcu = ecu; mappingTrigger = trigger;
+      get("mapping-title").textContent = "ECU Mapping · " + roleLabel(ecu);
+      get("parameter-rows").replaceChildren(...ecu.parameters.map((parameter) => {
+        const row = element("tr"); row.append(element("td", parameter.type));
+        const cell = element("td"); const input = element("input"); input.type = "checkbox"; input.checked = parameter.enabled;
+        input.setAttribute("aria-label", "Use " + parameter.type + " for Conf Detection"); cell.append(input); row.append(cell); return row;
+      }));
+      get("mapping").showModal();
+    }
+    function closeMapping(save) {
+      if (save) get("parameter-rows").querySelectorAll("input").forEach((input, index) => { mappingEcu.parameters[index].enabled = input.checked; });
+      get("mapping").close(); updateScope();
+      // Updating the warning replaces its links; focus the ECU's current role instead.
+      const roleInput = document.querySelector('input[name="role-' + mappingEcu.id + '"]:checked');
+      if (roleInput) roleInput.focus(); else if (mappingTrigger.isConnected) mappingTrigger.focus();
+    }
+    get("scenario").addEventListener("change", loadScenario);
+    get("width").addEventListener("change", () => get("stage").classList.toggle("narrow", get("width").value === "narrow"));
+    get("save-scope").addEventListener("click", () => closeScope(true));
+    get("cancel-scope").addEventListener("click", () => closeScope(false));
+    get("close-scope").addEventListener("click", () => closeScope(false));
+    get("reopen").addEventListener("click", openScope);
+    get("save-mapping").addEventListener("click", () => closeMapping(true));
+    get("back-mapping").addEventListener("click", () => closeMapping(false));
+    get("close-mapping").addEventListener("click", () => closeMapping(false));
+    get("mapping").addEventListener("cancel", (event) => { event.preventDefault(); closeMapping(false); });
+    loadScenario();
+  </script>
+</body>
+</html>

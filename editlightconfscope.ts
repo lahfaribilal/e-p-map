@@ -1,0 +1,256 @@
+/* eslint-disable @typescript-eslint/no-explicit-any */
+import {
+  chooseEcu, ecuConfFaculativeScope, linkToEcu, programEcuConfFacultativeScope,
+  VeomEcuParameterDefinitions, VeomEcuProjectMapping, VeomProjectModule,
+} from "@custom-widget/sdk";
+// Place this folder beside the existing client.ts in your Foundry source tree.
+import { client } from "../client";
+/* ================================================================== */
+/* Property names (the only place to adjust)                           */
+/* ================================================================== */
+
+/** Several spellings are tried in order, the first one found is used. */
+const PROP = {
+  // [VEOM] Project Module
+  moduleProject: ["projectName"],
+  moduleLinked: ["linkedModule"], // filled on a container (program) project: its module projects
+  moduleArch: ["projectArch"],
+  moduleConfScope: ["ecuConfScope"], // list of ECU names in the conf scope (action Link to ECU)
+  moduleFacultative: ["ecuConfFacultativeScope", "ecuConfFaculativeScope"], // list of optional ECU names
+  // [VEOM] ECU Project Mapping
+  mappingProject: ["projectConcerned"],
+  ecuName: ["projectPreferredName", "projectEcu", "fullName"],
+  ecuFamily: ["ecuFamily"],
+  lightScope: ["lightConfScope"], // fallback when the project has no scope list
+  mandatory: ["mandatoryForLightDetection"],
+  lightScopeProgram: ["lightConfScopeForProgram"], // container: names of the container projects the ECU is in scope for
+  mandatoryProgram: ["mandatoryForLightDetectionForProgram"],
+  // [VEOM] ECU Parameter Definitions
+  defMapping: ["ecuMappingId"],
+  defType: ["parameterType"],
+  defSelected: ["useForConfDetection"],
+  defDeprecated: ["deprecated"],
+} as const;
+
+/** Spelling of an ECU written in the scope lists (ecu_conf_scope / ecu_conf_facultative_scope). Reading accepts every name of the ECU. */
+const SCOPE_VALUE = PROP.ecuName;
+
+const q = client as unknown as (o: unknown) => any;
+
+/* ================================================================== */
+/* Types and helpers                                                   */
+/* ================================================================== */
+
+export type Role = "required" | "optional" | "out";
+export const ROLE_LABEL: Record<Role, string> = { required: "Required", optional: "Optional", out: "Out of scope" };
+export const ROLES: Role[] = ["required", "optional", "out"];
+
+export interface Ecu {
+  pk: string;
+  name: string;
+  family: string;
+  /** Every name the ECU can be written with in a scope list (lower case). */
+  aliases: string[];
+  /** Spelling written when saving. */
+  value: string;
+  /** Module project the ECU belongs to (several in a container). */
+  project: string;
+  flagScope: boolean;
+  flagMandatory: boolean | null;
+  scopeForProgram: string[];
+  mandatoryForProgram: string[];
+}
+export interface ModuleInfo {
+  pk: string;
+  project: string;
+  container: boolean;
+  /** Container only: the linked module projects (objects of the action parameter "Linked Projects to container"). */
+  modules: { pk: string; project: string }[];
+  confScope: string[] | null;
+  facultative: string[] | null;
+}
+
+const norm = (v: unknown): string => String(v ?? "").trim().toLowerCase();
+const pick = (o: any, names: readonly string[]): any => {
+  for (const n of names) if (o?.[n] !== undefined && o[n] !== null) return o[n];
+  return undefined;
+};
+const asList = (v: unknown): string[] =>
+  (Array.isArray(v) ? v : v == null || v === "" ? [] : String(v).replace(/[[\]]/g, "").split(/[,;]/)).map((x) => String(x).trim()).filter(Boolean);
+const chunks = <T,>(a: T[], n: number): T[][] => Array.from({ length: Math.ceil(a.length / n) }, (_, i) => a.slice(i * n, i * n + n));
+export const errText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+
+async function collect<T>(iter: AsyncIterable<T>): Promise<T[]> {
+  const out: T[] = [];
+  for await (const x of iter) out.push(x);
+  return out;
+}
+
+/* ================================================================== */
+/* Data                                                                */
+/* ================================================================== */
+
+export async function loadModule(key: string): Promise<ModuleInfo> {
+  let o: any = null;
+  try {
+    o = await q(VeomProjectModule).fetchOne(key);
+  } catch {
+    /* not a primary key: looked up by project name below */
+  }
+  if (!o) {
+    for (const p of PROP.moduleProject) {
+      const rows = await collect<any>(q(VeomProjectModule).where({ [p]: { $eq: key } }).asyncIter());
+      if (rows.length) { o = rows[0]; break; }
+    }
+  }
+  if (!o) throw new Error(`Project module "${key}" not found.`);
+  const conf = pick(o, PROP.moduleConfScope);
+  const fac = pick(o, PROP.moduleFacultative);
+  const linked = asList(pick(o, PROP.moduleLinked));
+  const arch = norm(pick(o, PROP.moduleArch));
+  const container = linked.length > 0 || /program|container/.test(arch);
+  return {
+    pk: String(o.$primaryKey ?? key),
+    project: String(pick(o, PROP.moduleProject) ?? key),
+    container,
+    modules: container ? await loadModules(linked) : [],
+    confScope: Array.isArray(conf) ? asList(conf) : null,
+    facultative: Array.isArray(fac) ? asList(fac) : null,
+  };
+}
+
+/** Module projects of a container, from the names listed in "Linked Module" (project name or primary key). */
+async function loadModules(names: string[]): Promise<{ pk: string; project: string }[]> {
+  const found = new Map<string, { pk: string; project: string }>();
+  for (const part of chunks(names, 100)) {
+    for (const prop of ["projectName", "primaryKey_"]) {
+      try {
+        const rows = await collect<any>(q(VeomProjectModule).where({ [prop]: { $in: part } }).asyncIter());
+        for (const r of rows) found.set(String(r.$primaryKey), { pk: String(r.$primaryKey), project: String(pick(r, PROP.moduleProject) ?? r.$primaryKey) });
+      } catch {
+        /* next spelling */
+      }
+    }
+  }
+  const unresolved = names.filter((name) => ![...found.values()].some((m) => m.pk === name || m.project === name));
+  if (unresolved.length) throw new Error(`Linked modules could not be resolved: ${unresolved.join(", ")}.`);
+  return [...found.values()].sort((a, b) => a.project.localeCompare(b.project));
+}
+
+/** ECUs of the project(s) ([VEOM] ECU Project Mapping, projectConcerned): one project for a module, every linked module for a container. */
+export async function loadEcus(projects: string[]): Promise<Ecu[]> {
+  let rows: any[] = [];
+  for (const p of PROP.mappingProject) {
+    try {
+      rows = (await Promise.all(chunks(projects, 100).map((part) => collect<any>(q(VeomEcuProjectMapping).where({ [p]: { $in: part } }).asyncIter())))).flat();
+    } catch (error) {
+      throw new Error(`Could not load ECU mappings: ${errText(error)}`);
+    }
+    if (rows.length) break;
+  }
+  return rows
+    .map((r): Ecu => {
+      const names = SCOPE_VALUE.map((n) => String(r[n] ?? "").trim()).filter(Boolean);
+      const mandatory = pick(r, PROP.mandatory);
+      return {
+        pk: String(r.$primaryKey),
+        name: names[0] ?? String(r.$primaryKey),
+        family: String(pick(r, PROP.ecuFamily) ?? "").trim(),
+        aliases: [...new Set(PROP.ecuName.map((n) => norm(r[n])).filter(Boolean))],
+        value: names[0] ?? String(r.$primaryKey),
+        project: String(pick(r, PROP.mappingProject) ?? "").trim(),
+        flagScope: pick(r, PROP.lightScope) === true,
+        flagMandatory: typeof mandatory === "boolean" ? mandatory : null,
+        scopeForProgram: asList(pick(r, PROP.lightScopeProgram)),
+        mandatoryForProgram: asList(pick(r, PROP.mandatoryProgram)),
+      };
+    })
+    .sort((a, b) => a.project.localeCompare(b.project) || a.name.localeCompare(b.name));
+}
+
+/** Parameter types enabled for detection ("Use for Conf Detection") per ECU mapping. */
+export async function loadDetectionTypes(ecus: Ecu[]): Promise<Map<string, string[]>> {
+  const out = new Map<string, string[]>(ecus.map((e) => [e.pk, []]));
+  const isOn = (v: unknown) => v === true || /^(true|yes|selected|1)$/i.test(String(v ?? "").trim());
+  for (const part of chunks(ecus.map((e) => e.pk), 150)) {
+    const rows = await collect<any>(q(VeomEcuParameterDefinitions).where({ [PROP.defMapping[0]]: { $in: part } }).asyncIter());
+    for (const d of rows) {
+      if (/^(deprecated|true|yes|1)$/i.test(String(pick(d, PROP.defDeprecated) ?? "").trim())) continue;
+      if (!isOn(pick(d, PROP.defSelected))) continue;
+      const type = String(pick(d, PROP.defType) ?? "").trim() || "Enabled parameter";
+      const list = out.get(String(pick(d, PROP.defMapping) ?? ""));
+      if (list && type && !list.includes(type)) list.push(type);
+    }
+  }
+  return out;
+}
+
+/**
+ * Saved roles of the module.
+ *  - from the module's scope lists when it has them: in conf scope = Required, also in the optional list = Optional;
+ *  - otherwise from the ECU mapping flags;
+ *  - an empty scope is the full scope: every ECU is Required.
+ */
+export function savedRoles(mod: ModuleInfo, ecus: Ecu[]): { roles: Record<string, Role>; source: string } {
+  const roles: Record<string, Role> = {};
+  const has = (list: string[], e: Ecu) => list.some((x) => e.aliases.includes(norm(x)));
+  let source = "module scope lists";
+  if (mod.confScope) {
+    const conf = mod.confScope;
+    const fac = mod.facultative ?? [];
+    for (const e of ecus) roles[e.pk] = conf.length === 0 ? "required" : has(conf, e) ? (has(fac, e) ? "optional" : "required") : "out";
+    if (conf.length === 0) source = "full scope (no ECU listed)";
+  } else {
+    source = "ECU mapping flags";
+    const inList = (l: string[]) => l.some((x) => norm(x) === norm(mod.project));
+    const inScopeOf = (e: Ecu) => (mod.container ? inList(e.scopeForProgram) : e.flagScope);
+    const mandatoryOf = (e: Ecu) => (mod.container ? inList(e.mandatoryForProgram) : e.flagMandatory !== false);
+    const any = ecus.some(inScopeOf);
+    for (const e of ecus) roles[e.pk] = !any ? "required" : !inScopeOf(e) ? "out" : mandatoryOf(e) ? "required" : "optional";
+  }
+  return { roles, source };
+}
+
+export async function saveScope(mod: ModuleInfo, ecus: Ecu[], roles: Record<string, Role>): Promise<void> {
+  if (!ecus.some((e) => roles[e.pk] === "required" || roles[e.pk] === "optional")) {
+    throw new Error("Set at least one ECU to Required or Optional to save the scope.");
+  }
+  if (ecus.some((e) => !ROLES.includes(roles[e.pk]))) throw new Error("Every ECU must have a role.");
+  // The existing Actions persist names, so duplicate names cannot carry different roles.
+  const byName = new Map<string, Role>();
+  for (const ecu of ecus) {
+    const previous = byName.get(ecu.value);
+    if (previous && previous !== roles[ecu.pk]) throw new Error(`Assign the same role to all mappings named ${ecu.value}.`);
+    byName.set(ecu.value, roles[ecu.pk]);
+  }
+  // An ECU name shared by several modules of a container is written once.
+  const inScope = [...new Set(ecus.filter((e) => roles[e.pk] !== "out").map((e) => e.value))];
+  const optional = [...new Set(ecus.filter((e) => roles[e.pk] === "optional").map((e) => e.value))];
+  const apply = (action: unknown, params: Record<string, unknown>) => (client as any)(action).applyAction(params, { $returnEdits: true });
+  // Both actions are sent one after the other: the second one only starts when the first one is accepted.
+  if (mod.container) {
+    await apply(chooseEcu, {
+      veom_project_module: mod.pk,
+      veomProjectModules: mod.modules.map((m) => m.pk), // Linked Projects to container
+      new_parameter: mod.modules.map((m) => m.project), // Linked Projects to selected container
+      ecu_full_scope: ecus.map((e) => e.pk),
+      new_parameter1: [...new Set(ecus.map((e) => e.value))], // ECU Full Scope
+      ecu_conf_scope: inScope,
+    });
+  } else {
+    await apply(linkToEcu, { veom_project_module: mod.pk, ecu_full_scope: ecus.map((e) => e.pk), ecu_conf_scope: inScope });
+  }
+  try {
+    if (mod.container) {
+      await apply(programEcuConfFacultativeScope, {
+        veom_project_module: mod.pk,
+        veomProjectModules: mod.modules.map((m) => m.pk),
+        ecu_conf_facultative_scope: optional,
+      });
+    } else {
+      await apply(ecuConfFaculativeScope, { veom_project_module: mod.pk, ecu_conf_facultative_scope: optional });
+    }
+  } catch (e) {
+    throw new Error(`The conf scope was saved but the optional ECUs were not: ${errText(e)}. Click Save scope again.`);
+  }
+}

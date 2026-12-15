@@ -1,0 +1,270 @@
+import { FoundryWidget, useFoundryWidgetContext } from "@osdk/widget.client-react";
+import { Component, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createRoot } from "react-dom/client";
+import { client } from "../client";
+import EditLightConfScopeConfig from "./editlightconfscope.config";
+import {
+  ROLE_LABEL, ROLES, errText, loadModule, loadEcus, loadDetectionTypes, savedRoles, saveScope,
+  type Ecu, type ModuleInfo, type Role,
+} from "./editlightconfscope";
+import "./editlightconfscope.css";
+
+const useWidgetContext = useFoundryWidgetContext.withTypes<typeof EditLightConfScopeConfig>();
+const sameRoles = (a: Record<string, Role>, b: Record<string, Role>) => Object.keys(a).length === Object.keys(b).length && Object.keys(a).every((k) => a[k] === b[k]);
+
+function ScopeEditor({ moduleKey }: { moduleKey: string }) {
+  const { parameters, emitEvent } = useWidgetContext();
+
+  const [mod, setMod] = useState<ModuleInfo | null>(null);
+  const [ecus, setEcus] = useState<Ecu[]>([]);
+  const [types, setTypes] = useState<Map<string, string[]>>(new Map());
+  const [saved, setSaved] = useState<Record<string, Role>>({});
+  const [draft, setDraft] = useState<Record<string, Role>>({});
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const [status, setStatus] = useState("");
+  const [refreshError, setRefreshError] = useState("");
+  const active = useRef(false);
+  const saveLock = useRef(false);
+  const refreshSequence = useRef(0);
+  useEffect(() => {
+    active.current = true;
+    return () => { active.current = false; };
+  }, []);
+
+  const load = useCallback(async () => {
+    if (!moduleKey) return;
+    setLoading(true);
+    setError("");
+    try {
+      const m = await loadModule(moduleKey);
+      const list = await loadEcus(m.container ? m.modules.map((x) => x.project) : [m.project]);
+      const [t, s] = await Promise.all([loadDetectionTypes(list), Promise.resolve(savedRoles(m, list))]);
+      if (!active.current) return;
+      if (m.container && m.modules.length === 0) throw new Error("This container has no linked module project (Linked Module is empty or not found).");
+      setMod(m);
+      setEcus(list);
+      setTypes(t);
+      setSaved(s.roles);
+      setDraft(s.roles);
+    } catch (e) {
+      console.error("[EditLightConfScope] load failed", e);
+      if (active.current) setError(errText(e));
+    } finally {
+      if (active.current) setLoading(false);
+    }
+  }, [moduleKey]);
+  useEffect(() => void load(), [load]);
+
+  /** Detection parameters only: the draft roles stay as they are (back from an ECU mapping). */
+  const refreshWarning = useCallback(async () => {
+    if (!ecus.length) return;
+    const sequence = ++refreshSequence.current;
+    setRefreshing(true);
+    setRefreshError("");
+    try {
+      const nextTypes = await loadDetectionTypes(ecus);
+      if (active.current && sequence === refreshSequence.current) setTypes(nextTypes);
+    } catch (e) {
+      if (active.current && sequence === refreshSequence.current) setRefreshError(`Could not refresh detection parameters: ${errText(e)}`);
+    } finally {
+      if (active.current && sequence === refreshSequence.current) setRefreshing(false);
+    }
+  }, [ecus]);
+  const refreshRef = useRef(refreshWarning);
+  refreshRef.current = refreshWarning;
+  useEffect(() => {
+    const onFocus = () => { if (document.visibilityState === "visible") void refreshRef.current(); };
+    window.addEventListener("focus", onFocus);
+    document.addEventListener("visibilitychange", onFocus);
+    return () => {
+      window.removeEventListener("focus", onFocus);
+      document.removeEventListener("visibilitychange", onFocus);
+    };
+  }, []);
+  useEffect(() => { void refreshRef.current(); }, [parameters.values.mappingRefreshKey]);
+
+  const inScope = useMemo(() => ecus.filter((e) => (draft[e.pk] ?? "out") !== "out"), [ecus, draft]);
+  const missing = useMemo(() => inScope.filter((e) => (types.get(e.pk) ?? []).length === 0), [inScope, types]);
+  const dirty = !sameRoles(saved, draft);
+  const canSave = inScope.length > 0 && !saving && !loading;
+
+  const setRole = (pk: string, role: Role) => {
+    if (saveLock.current) return;
+    setStatus("");
+    const selected = ecus.find((ecu) => ecu.pk === pk);
+    setDraft((d) => {
+      const next = { ...d };
+      for (const ecu of ecus) if (ecu.pk === pk || ecu.value === selected?.value) next[ecu.pk] = role;
+      return next;
+    });
+  };
+
+  const cancel = () => {
+    if (saveLock.current) return;
+    setDraft(saved);
+    setStatus("");
+    setError("");
+    emitEvent("scopeCancelled", { parameterUpdates: { result: "cancelled" } });
+  };
+
+  const save = async () => {
+    if (!mod || !canSave || saveLock.current) return;
+    saveLock.current = true;
+    setSaving(true);
+    setError("");
+    try {
+      await saveScope(mod, ecus, draft);
+      if (!active.current) return;
+      setSaved(draft);
+      setStatus("ECU Conf scope saved.");
+      emitEvent("scopeSaved", { parameterUpdates: { result: "saved" } });
+    } catch (e) {
+      console.error("[EditLightConfScope] save failed", e);
+      if (active.current) setError(errText(e));
+    } finally {
+      saveLock.current = false;
+      if (active.current) setSaving(false);
+    }
+  };
+
+  if (!moduleKey) return <div className="lc-card"><p className="lc-empty">Bind the parameter “Project module (primary key)” to choose the project.</p></div>;
+
+  return (
+    <div className="lc-card">
+      <header className="lc-head">
+        <div>
+          <h2 id="lc-title">Edit Light Conf Scope</h2>
+          {mod && (
+            <p className="lc-project">
+              <span className="lc-module">{mod.container ? "Container" : "Module"}</span>{mod.project}
+              {mod.container && <span className="lc-mods">· {mod.modules.length} module{mod.modules.length > 1 ? "s" : ""}: {mod.modules.map((m) => m.project).join(", ")}</span>}
+            </p>
+          )}
+        </div>
+        <button type="button" className="lc-icon" aria-label="Close and discard changes" onClick={cancel} disabled={saving}>×</button>
+      </header>
+
+      <div className="lc-body">
+        {loading && <p className="lc-note" role="status">Loading ECUs…</p>}
+        {error && <p className="lc-error" role="alert">{error}</p>}
+        {refreshError && <p className="lc-error" role="alert">{refreshError} <button type="button" className="lc-btn" onClick={() => void refreshWarning()} disabled={refreshing}>Retry refresh</button></p>}
+
+        {mod && (
+          <>
+            <p className="lc-note">Required ECUs must match. Optional ECUs are checked when the expected and observed references are available.</p>
+            {mod.container && <p className="lc-note">Mappings with the same ECU name share a role across linked modules.</p>}
+            <div className="lc-grid">
+              <table aria-label="Light detection by ECU">
+                <thead>
+                  <tr><th scope="col">ECU</th>{mod?.container && <th scope="col">Module</th>}<th scope="col">Parameters enabled for detection</th><th scope="col">Light detection</th></tr>
+                </thead>
+                <tbody>
+                  {ecus.length === 0 && !loading && <tr><td colSpan={mod.container ? 4 : 3} className="lc-empty">No ECU is linked to this project.</td></tr>}
+                  {ecus.map((e) => {
+                    const role = draft[e.pk] ?? "out";
+                    const list = types.get(e.pk) ?? [];
+                    return (
+                      <tr key={e.pk}>
+                        <th scope="row">{e.name}{e.family && <small>{e.family}</small>}</th>
+                        {mod?.container && <td className="lc-proj">{e.project}</td>}
+                        <td>
+                          {list.length ? <span className="lc-tags">{list.map((t) => <span key={t} className="lc-tag">{t}</span>)}</span>
+                            : <span className={role === "out" ? "lc-none" : "lc-none lc-flag"}>None enabled</span>}
+                        </td>
+                        <td>
+                          <fieldset className="lc-roles" disabled={saving}>
+                            <legend className="lc-sr">Light detection role for {e.name}</legend>
+                            {ROLES.map((r) => (
+                              <label key={r} className={`lc-role ${r}`}>
+                                <input type="radio" className="lc-sr" name={`role-${e.pk}`} value={r} checked={role === r} onChange={() => setRole(e.pk, r)} />
+                                <span>{ROLE_LABEL[r]}</span>
+                              </label>
+                            ))}
+                          </fieldset>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+
+            <p className="lc-note lc-setup"><strong>Detection parameters.</strong> In each in-scope ECU mapping, enable the parameters xCode should use to compare software references.</p>
+            {ecus.length > 0 && inScope.length === 0 && <p className="lc-note lc-warnline" role="status">Set at least one ECU to Required or Optional to save the scope.</p>}
+
+            {missing.length > 0 && (
+              <section className="lc-warning" aria-labelledby="lc-warning-title">
+                <span className="lc-warning-icon" aria-hidden="true">!</span>
+                <div>
+                  <p className="lc-warning-title" id="lc-warning-title">Detection parameters missing</p>
+                  <p className="lc-warning-text">
+                    {missing.length === 1 ? "No parameter is enabled for detection in this ECU mapping." : "No parameter is enabled for detection in these ECU mappings."}
+                  </p>
+                  <ul className="lc-links">
+                    {missing.map((e) => (
+                      <li key={e.pk}>
+                        <button type="button" disabled={saving} onClick={() => emitEvent("openMapping", { parameterUpdates: { mappingToOpen: e.pk } })}>Open {e.name}{mod?.container ? ` (${e.project})` : ""} mapping</button>
+                      </li>
+                    ))}
+                    <li><button type="button" className="lc-refresh" onClick={() => void refreshWarning()} disabled={refreshing}>{refreshing ? "Refreshing…" : "Refresh"}</button></li>
+                  </ul>
+                </div>
+              </section>
+            )}
+            <span role="status" className="lc-sr">{missing.length ? `Detection parameters missing for ${missing.map((e) => e.name).join(", ")}.` : ""}</span>
+            {status && <p className="lc-saved" role="status">{status}</p>}
+          </>
+        )}
+      </div>
+
+      <footer className="lc-foot">
+        {dirty && <span className="lc-dirty">Unsaved changes</span>}
+        <button type="button" className="lc-btn" onClick={cancel} disabled={saving}>Cancel</button>
+        <button type="button" className="lc-btn primary" onClick={() => void save()} disabled={!canSave}>{saving ? "Saving…" : "Save scope"}</button>
+      </footer>
+    </div>
+  );
+}
+
+// Remount for a different selected project so stale requests cannot replace its draft.
+function EditLightConfScope() {
+  const { parameters } = useWidgetContext();
+  const moduleKey = String(parameters.values.moduleKey ?? "").trim();
+  return <ScopeEditor key={moduleKey} moduleKey={moduleKey} />;
+}
+
+/* ================================================================== */
+/* Safety net and entry point                                          */
+/* ================================================================== */
+
+class Guard extends Component<{ children: ReactNode }, { error: string }> {
+  state = { error: "" };
+  static getDerivedStateFromError(e: unknown) {
+    return { error: errText(e) };
+  }
+  componentDidCatch(err: unknown) {
+    console.error("Edit Light Conf Scope: the window crashed", err);
+  }
+  render() {
+    if (!this.state.error) return this.props.children;
+    return (
+      <div className="lc-card" role="alert">
+        <p className="lc-error">The window could not be displayed: {this.state.error}</p>
+        <button type="button" className="lc-btn primary" onClick={() => this.setState({ error: "" })}>Try again</button>
+      </div>
+    );
+  }
+}
+
+createRoot(document.getElementById("root")!).render(
+  <Guard>
+    <FoundryWidget client={client} config={EditLightConfScopeConfig}>
+      <Guard>
+        <EditLightConfScope />
+      </Guard>
+    </FoundryWidget>
+  </Guard>,
+);
