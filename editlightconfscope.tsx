@@ -12,7 +12,7 @@ import "./editlightconfscope.css";
 const useWidgetContext = useFoundryWidgetContext.withTypes<typeof EditLightConfScopeConfig>();
 const sameRoles = (a: Record<string, Role>, b: Record<string, Role>) => Object.keys(a).length === Object.keys(b).length && Object.keys(a).every((k) => a[k] === b[k]);
 
-function ScopeEditor({ project }: { project: ModuleInfo }) {
+export function ScopeEditor({ project }: { project: ModuleInfo }) {
   const { parameters, emitEvent } = useWidgetContext();
   // Refreshing the same selection must not reset unsaved roles.
   const initialProject = useRef(project).current;
@@ -229,7 +229,7 @@ function ScopeEditor({ project }: { project: ModuleInfo }) {
 }
 
 // Remount for a different selected project so stale requests cannot replace its draft.
-function EditLightConfScope() {
+export function EditLightConfScope() {
   const { parameters } = useWidgetContext();
   const objectSet = parameters.values.selectedProject?.objectSet;
   const [selection, setSelection] = useState<{
