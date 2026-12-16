@@ -146,7 +146,7 @@ export function ScopeEditor({ project }: { project: ModuleInfo }) {
         <button type="button" className="lc-icon" aria-label="Close and discard changes" onClick={cancel} disabled={saving}>×</button>
       </header>
 
-      <div className="lc-body">
+      <div className="lc-body" role="region" aria-label="ECU scope and detection parameters" tabIndex={0}>
         {loading && <p className="lc-note" role="status">Loading ECUs…</p>}
         {error && <p className="lc-error" role="alert">{error}</p>}
         {refreshError && <p className="lc-error" role="alert">{refreshError} <button type="button" className="lc-btn" onClick={() => void refreshWarning()} disabled={refreshing}>Retry refresh</button></p>}
@@ -259,7 +259,7 @@ export function EditLightConfScope() {
       {!pending && selection.error && <div className="lc-card"><p className="lc-error" role="alert">{selection.error}</p></div>}
       {!pending && !selection.error && !selection.project && <div className="lc-card"><p className="lc-empty">Select a Project Module to edit its light configuration scope.</p></div>}
       {selection.project && (
-        <div hidden={pending} style={{ height: "100%" }}>
+        <div hidden={pending} className="lc-viewport">
           <ScopeEditor key={selection.project.pk} project={selection.project} />
         </div>
       )}

@@ -10,6 +10,9 @@ import { VeomProjectModule } from "@custom-widget/sdk";
  *
  * client.ts belongs to this widget; SDK, Vite and Foundry configuration come from the host project.
  * Register editlightconfscope.html as another Vite HTML build input.
+ * Sizing: fill a bounded overlay section with widget Row height = Flex (1).
+ * Use zero section padding. If using Absolute height, keep it within the modal's
+ * usable height. Avoid Auto (max): this widget fills its host instead of growing it.
  */
 export default defineConfig({
   id: "editLightConfScope",
