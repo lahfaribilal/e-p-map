@@ -41,7 +41,7 @@ export function ScopeEditor({ project }: { project: ModuleInfo }) {
     setError("");
     try {
       const m = initialProject;
-      const list = await loadEcus(m.container ? m.modules.map((x) => x.project) : [m.project]);
+      const list = await loadEcus(m.container ? m.modules.map((x) => x.project) : [m.project], m.container);
       const [t, s] = await Promise.all([loadDetectionTypes(list), Promise.resolve(savedRoles(m, list))]);
       if (!active.current) return;
       if (m.container && m.modules.length === 0) throw new Error("This container has no linked module project (Linked Module is empty or not found).");
@@ -154,7 +154,7 @@ export function ScopeEditor({ project }: { project: ModuleInfo }) {
         {mod && (
           <>
             <p className="lc-note">Required ECUs must match. Optional ECUs are checked when the expected and observed references are available.</p>
-            {mod.container && <p className="lc-note">Mappings with the same ECU name share a role across linked modules.</p>}
+            {mod.container && <p className="lc-note">ECUs from different modules can have different roles.</p>}
             <div className="lc-grid">
               <table aria-label="Light detection by ECU">
                 <thead>

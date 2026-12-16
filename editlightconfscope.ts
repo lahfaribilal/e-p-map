@@ -32,7 +32,7 @@ const PROP = {
   defDeprecated: ["deprecated"],
 } as const;
 
-/** Spelling of an ECU written in the scope lists (ecu_conf_scope / ecu_conf_facultative_scope). Reading accepts every name of the ECU. */
+/** Module save-name preference. Container Actions require projectEcu instead. */
 const SCOPE_VALUE = PROP.ecuName;
 
 const q = client as unknown as (o: unknown) => any;
@@ -51,7 +51,7 @@ export interface Ecu {
   family: string;
   /** Every name the ECU can be written with in a scope list (lower case). */
   aliases: string[];
-  /** Spelling written when saving. */
+  /** Action identifier: projectEcu for a Container, preferred name for a Module. */
   value: string;
   /** Module project the ECU belongs to (several in a container). */
   project: string;
@@ -109,8 +109,8 @@ export async function loadSelectedProject(objectSet: ObjectSet<VeomProjectModule
     project: String(pick(o, PROP.moduleProject) ?? key),
     container,
     modules: container ? await loadModules(linked) : [],
-    confScope: Array.isArray(conf) ? asList(conf) : null,
-    facultative: Array.isArray(fac) ? asList(fac) : null,
+    confScope: Array.isArray(conf) ? (container ? conf.map(String) : asList(conf)) : null,
+    facultative: Array.isArray(fac) ? (container ? fac.map(String) : asList(fac)) : null,
   };
 }
 
@@ -133,7 +133,7 @@ async function loadModules(names: string[]): Promise<{ pk: string; project: stri
 }
 
 /** ECUs of the project(s) ([VEOM] ECU Project Mapping, projectConcerned): one project for a module, every linked module for a container. */
-export async function loadEcus(projects: string[]): Promise<Ecu[]> {
+export async function loadEcus(projects: string[], container = false): Promise<Ecu[]> {
   let rows: any[] = [];
   for (const p of PROP.mappingProject) {
     try {
@@ -147,12 +147,17 @@ export async function loadEcus(projects: string[]): Promise<Ecu[]> {
     .map((r): Ecu => {
       const names = SCOPE_VALUE.map((n) => String(r[n] ?? "").trim()).filter(Boolean);
       const mandatory = pick(r, PROP.mandatory);
+      // Both Container backing functions compare projectEcu exactly, not the display name.
+      const value = container ? String(r.projectEcu ?? "") : names[0] ?? String(r.$primaryKey);
+      if (container && !value.trim()) {
+        throw new Error(`ECU mapping ${r.$primaryKey} has no Project_ECU value. Container scope cannot be saved for this mapping.`);
+      }
       return {
         pk: String(r.$primaryKey),
         name: names[0] ?? String(r.$primaryKey),
         family: String(pick(r, PROP.ecuFamily) ?? "").trim(),
         aliases: [...new Set(PROP.ecuName.map((n) => norm(r[n])).filter(Boolean))],
-        value: names[0] ?? String(r.$primaryKey),
+        value,
         project: String(pick(r, PROP.mappingProject) ?? "").trim(),
         flagScope: pick(r, PROP.lightScope) === true,
         flagMandatory: typeof mandatory === "boolean" ? mandatory : null,
@@ -188,7 +193,9 @@ export async function loadDetectionTypes(ecus: Ecu[]): Promise<Map<string, strin
  */
 export function savedRoles(mod: ModuleInfo, ecus: Ecu[]): { roles: Record<string, Role>; source: string } {
   const roles: Record<string, Role> = {};
-  const has = (list: string[], e: Ecu) => list.some((x) => e.aliases.includes(norm(x)));
+  const has = (list: string[], e: Ecu) => mod.container
+    ? list.includes(e.value)
+    : list.some((x) => e.aliases.includes(norm(x)));
   let source = "module scope lists";
   if (mod.confScope) {
     const conf = mod.confScope;

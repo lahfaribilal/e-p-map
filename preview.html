@@ -65,7 +65,7 @@
       </header>
       <div class="lc-body" role="region" aria-label="ECU scope and detection parameters" tabindex="0">
         <p class="lc-note">Required ECUs must match. Optional ECUs are checked when the expected and observed references are available.</p>
-        <p class="lc-note" id="container-note" hidden>Mappings with the same ECU name share a role across linked modules.</p>
+        <p class="lc-note" id="container-note" hidden>ECUs from different modules can have different roles.</p>
         <div class="lc-grid">
           <table id="scope-table" aria-label="Light detection by ECU">
             <thead><tr><th scope="col">ECU</th><th scope="col" id="module-heading">Module</th><th scope="col">Parameters enabled for detection</th><th scope="col">Light detection</th></tr></thead>
@@ -134,6 +134,7 @@
         ],
       }));
       if (container) ecus.push({ ...ecus[0], id: "ecu-6", module: "Body_Module", parameters: [{ type: "Software", enabled: true }] });
+      ecus.forEach((ecu) => { ecu.projectEcu = ecu.module + "-" + ecu.name; });
       if (scenario === "long") {
         const samples = [...ecus];
         for (let index = 6; index < 36; index++) {
@@ -162,7 +163,7 @@
           const input = element("input", undefined, "lc-sr");
           Object.assign(input, { type: "radio", name: "role-" + ecu.id, value: role, checked: draft[ecu.id] === role });
           input.addEventListener("change", () => {
-            ecus.filter((other) => other.name === ecu.name).forEach((other) => { draft[other.id] = role; });
+            ecus.filter((other) => container ? other.projectEcu === ecu.projectEcu : other.name === ecu.name).forEach((other) => { draft[other.id] = role; });
             updateScope();
           });
           option.append(input, element("span", label)); choices.append(option);
