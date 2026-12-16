@@ -5,12 +5,101 @@ import { client } from "./client";
 import EditLightConfScopeConfig from "./editlightconfscope.config";
 import {
   ROLE_LABEL, ROLES, errText, loadSelectedProject, loadEcus, loadDetectionTypes, savedRoles, saveScope,
-  type Ecu, type ModuleInfo, type Role,
+  loadParameterDefinitions, saveDetectionParameters, detectionEnabled, definitionDeprecated,
+  type Ecu, type ModuleInfo, type Role, type ParameterDefinition,
 } from "./editlightconfscope";
 import "./editlightconfscope.css";
 
 const useWidgetContext = useFoundryWidgetContext.withTypes<typeof EditLightConfScopeConfig>();
 const sameRoles = (a: Record<string, Role>, b: Record<string, Role>) => Object.keys(a).length === Object.keys(b).length && Object.keys(a).every((k) => a[k] === b[k]);
+
+export function ParameterEditor({ project, ecu, onBack }: { project: ModuleInfo; ecu: Ecu; onBack: () => void }) {
+  const [definitions, setDefinitions] = useState<ParameterDefinition[]>([]);
+  const [selected, setSelected] = useState<Record<string, boolean>>({});
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const active = useRef(false);
+  const saveLock = useRef(false);
+  const title = useRef<HTMLHeadingElement>(null);
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError("");
+    try {
+      const rows = await loadParameterDefinitions(ecu);
+      if (!active.current) return;
+      setDefinitions(rows);
+      setSelected(Object.fromEntries(rows.map((d) => [d.pk, detectionEnabled(d.useForConfDetection)])));
+    } catch (e) {
+      if (active.current) setError(errText(e));
+    } finally {
+      if (active.current) setLoading(false);
+    }
+  }, [ecu]);
+  useEffect(() => {
+    active.current = true;
+    title.current?.focus();
+    void load();
+    return () => { active.current = false; };
+  }, [load]);
+
+  const back = () => { if (!saveLock.current) onBack(); };
+  const dirty = definitions.some((d) => selected[d.pk] !== detectionEnabled(d.useForConfDetection));
+  const save = async () => {
+    if (saveLock.current || loading || !dirty) return;
+    saveLock.current = true;
+    setSaving(true);
+    setError("");
+    try {
+      await saveDetectionParameters(project, ecu, definitions, selected, (saved) => {
+        if (active.current) setDefinitions((rows) => rows.map((d) => d.pk === saved.pk ? saved : d));
+      });
+      if (active.current) onBack();
+    } catch (e) {
+      console.error("[EditLightConfScope] parameter save failed", e);
+      if (active.current) setError(errText(e));
+    } finally {
+      saveLock.current = false;
+      if (active.current) setSaving(false);
+    }
+  };
+
+  return (
+    <div className="lc-card">
+      <header className="lc-head">
+        <div><h2 ref={title} tabIndex={-1}>ECU Mapping · {ecu.name}</h2><p className="lc-project">{ecu.project}</p></div>
+        <button type="button" className="lc-icon" aria-label="Back to scope" onClick={back} disabled={saving}>×</button>
+      </header>
+      <div className="lc-body" role="region" aria-label="ECU parameter definitions" tabIndex={0}>
+        <p className="lc-note">Select the parameters to use for configuration detection.</p>
+        <p className="lc-note lc-setup">Saving parameters keeps your unsaved ECU roles. Back discards parameter edits that have not been saved.</p>
+        {loading && <p className="lc-note lc-setup" role="status">Loading parameters…</p>}
+        {error && <p className="lc-error" role="alert">{error} {!definitions.length && <button type="button" className="lc-btn" onClick={() => void load()} disabled={loading}>Retry</button>}</p>}
+        {!loading && <div className="lc-grid lc-parameters">
+          <table aria-label="ECU parameter definitions">
+            <thead><tr><th scope="col">Parameter type</th><th scope="col">Product ID</th><th scope="col">Use for Conf Detection</th></tr></thead>
+            <tbody>
+              {!definitions.length && <tr><td colSpan={3}>No parameter definitions available.</td></tr>}
+              {definitions.map((d) => <tr key={d.pk}>
+                <th scope="row">{d.parameterType || "Unspecified"}{definitionDeprecated(d.deprecated) && <small>Deprecated</small>}</th>
+                <td>{d.productId || "—"}</td>
+                <td><input type="checkbox" aria-label={`Use ${d.parameterType || "parameter"} (${d.productId || "no Product ID"}, ${d.pk}) for Conf Detection`}
+                  checked={selected[d.pk] ?? false} disabled={saving || (definitionDeprecated(d.deprecated) && !selected[d.pk])}
+                  onChange={(event) => { const checked = event.target.checked; setSelected((values) => ({ ...values, [d.pk]: checked })); }} /></td>
+              </tr>)}
+            </tbody>
+          </table>
+        </div>}
+        {definitions.some((d) => definitionDeprecated(d.deprecated)) && <p className="lc-note lc-setup">Deprecated definitions cannot be enabled for detection.</p>}
+      </div>
+      <footer className="lc-foot">
+        {dirty && <span className="lc-dirty">Unsaved parameter changes</span>}
+        <button type="button" className="lc-btn" onClick={back} disabled={saving}>Back</button>
+        <button type="button" className="lc-btn primary" onClick={() => void save()} disabled={loading || saving || !dirty}>{saving ? "Saving…" : "Save parameters"}</button>
+      </footer>
+    </div>
+  );
+}
 
 export function ScopeEditor({ project }: { project: ModuleInfo }) {
   const { parameters, emitEvent } = useWidgetContext();
@@ -28,6 +117,9 @@ export function ScopeEditor({ project }: { project: ModuleInfo }) {
   const [error, setError] = useState("");
   const [status, setStatus] = useState("");
   const [refreshError, setRefreshError] = useState("");
+  const [mapping, setMapping] = useState<Ecu | null>(null);
+  const scopeBody = useRef<HTMLDivElement>(null);
+  const returnTo = useRef<{ pk: string; scrollTop: number } | null>(null);
   const active = useRef(false);
   const saveLock = useRef(false);
   const refreshSequence = useRef(0);
@@ -86,6 +178,13 @@ export function ScopeEditor({ project }: { project: ModuleInfo }) {
     };
   }, []);
   useEffect(() => { void refreshRef.current(); }, [parameters.values.mappingRefreshKey]);
+  useEffect(() => {
+    if (mapping || !returnTo.current) return;
+    const previous = returnTo.current;
+    returnTo.current = null;
+    document.getElementById(`lc-role-${previous.pk}-${draft[previous.pk]}`)?.focus({ preventScroll: true });
+    if (scopeBody.current) scopeBody.current.scrollTop = previous.scrollTop;
+  }, [mapping, draft]);
 
   const inScope = useMemo(() => ecus.filter((e) => (draft[e.pk] ?? "out") !== "out"), [ecus, draft]);
   const missing = useMemo(() => inScope.filter((e) => (types.get(e.pk) ?? []).length === 0), [inScope, types]);
@@ -131,6 +230,8 @@ export function ScopeEditor({ project }: { project: ModuleInfo }) {
     }
   };
 
+  if (mapping && mod) return <ParameterEditor key={mapping.pk} project={mod} ecu={mapping} onBack={() => { setMapping(null); void refreshWarning(); }} />;
+
   return (
     <div className="lc-card">
       <header className="lc-head">
@@ -146,7 +247,7 @@ export function ScopeEditor({ project }: { project: ModuleInfo }) {
         <button type="button" className="lc-icon" aria-label="Close and discard changes" onClick={cancel} disabled={saving}>×</button>
       </header>
 
-      <div className="lc-body" role="region" aria-label="ECU scope and detection parameters" tabIndex={0}>
+      <div ref={scopeBody} className="lc-body" role="region" aria-label="ECU scope and detection parameters" tabIndex={0}>
         {loading && <p className="lc-note" role="status">Loading ECUs…</p>}
         {error && <p className="lc-error" role="alert">{error}</p>}
         {refreshError && <p className="lc-error" role="alert">{refreshError} <button type="button" className="lc-btn" onClick={() => void refreshWarning()} disabled={refreshing}>Retry refresh</button></p>}
@@ -178,7 +279,7 @@ export function ScopeEditor({ project }: { project: ModuleInfo }) {
                             <legend className="lc-sr">Light detection role for {e.name}</legend>
                             {ROLES.map((r) => (
                               <label key={r} className={`lc-role ${r}`}>
-                                <input type="radio" className="lc-sr" name={`role-${e.pk}`} value={r} checked={role === r} onChange={() => setRole(e.pk, r)} />
+                                <input type="radio" id={`lc-role-${e.pk}-${r}`} className="lc-sr" name={`role-${e.pk}`} value={r} checked={role === r} onChange={() => setRole(e.pk, r)} />
                                 <span>{ROLE_LABEL[r]}</span>
                               </label>
                             ))}
@@ -205,7 +306,10 @@ export function ScopeEditor({ project }: { project: ModuleInfo }) {
                   <ul className="lc-links">
                     {missing.map((e) => (
                       <li key={e.pk}>
-                        <button type="button" disabled={saving} onClick={() => emitEvent("openMapping", { parameterUpdates: { mappingToOpen: e.pk } })}>Open {e.name}{mod?.container ? ` (${e.project})` : ""} mapping</button>
+                        <button type="button" disabled={saving} onClick={() => {
+                          returnTo.current = { pk: e.pk, scrollTop: scopeBody.current?.scrollTop ?? 0 };
+                          setMapping(e);
+                        }}>Open {e.name}{mod?.container ? ` (${e.project})` : ""} mapping</button>
                       </li>
                     ))}
                     <li><button type="button" className="lc-refresh" onClick={() => void refreshWarning()} disabled={refreshing}>{refreshing ? "Refreshing…" : "Refresh"}</button></li>

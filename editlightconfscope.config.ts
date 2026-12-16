@@ -3,8 +3,9 @@ import { VeomProjectModule } from "@custom-widget/sdk";
 
 /**
  * Bind selectedProject to an object set containing exactly the opened Project Module.
- * openMapping: open mappingToOpen in a mapping overlay, preserving this widget.
- * When the mapping closes, increment mappingRefreshKey to refresh the warning.
+ * Warning links open an internal parameter editor, retaining draft roles.
+ * openMapping/mappingToOpen are retained for compatibility; internal links do not emit them.
+ * mappingRefreshKey optionally refreshes the warning after external mapping edits.
  * scopeSaved: refresh host data and close the scope overlay.
  * scopeCancelled: close the scope overlay.
  *

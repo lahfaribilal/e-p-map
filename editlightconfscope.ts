@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import {
-  chooseEcu, ecuConfFaculativeScope, linkToEcu, programEcuConfFacultativeScope,
+  chooseEcu, ecuConfFaculativeScope, linkToEcu, programEcuConfFacultativeScope, editVeomEcuParameterDefinitions,
   VeomEcuParameterDefinitions, VeomEcuProjectMapping, VeomProjectModule,
 } from "@custom-widget/sdk";
 import { client } from "./client";
@@ -69,6 +69,29 @@ export interface ModuleInfo {
   confScope: string[] | null;
   facultative: string[] | null;
 }
+
+export interface ParameterDefinition {
+  pk: string;
+  mappingPk: string;
+  parameterType: string;
+  productId: string | undefined;
+  parameterDescription: string | undefined;
+  deprecated: string | undefined;
+  useForConfDetection: string | undefined;
+}
+
+export const detectionEnabled = (v: unknown): boolean => v === true || /^(true|yes|selected|1)$/i.test(String(v ?? "").trim());
+export const definitionDeprecated = (v: unknown): boolean => /^(deprecated|true|yes|1)$/i.test(String(v ?? "").trim());
+
+const readDefinition = (row: any): ParameterDefinition => ({
+  pk: String(row.$primaryKey),
+  mappingPk: String(row.ecuMappingId ?? ""),
+  parameterType: String(row.parameterType ?? ""),
+  productId: row.productId ?? undefined,
+  parameterDescription: row.parameterDescription ?? undefined,
+  deprecated: row.deprecated ?? undefined,
+  useForConfDetection: row.useForConfDetection ?? undefined,
+});
 
 const norm = (v: unknown): string => String(v ?? "").trim().toLowerCase();
 const pick = (o: any, names: readonly string[]): any => {
@@ -171,18 +194,63 @@ export async function loadEcus(projects: string[], container = false): Promise<E
 /** Parameter types enabled for detection ("Use for Conf Detection") per ECU mapping. */
 export async function loadDetectionTypes(ecus: Ecu[]): Promise<Map<string, string[]>> {
   const out = new Map<string, string[]>(ecus.map((e) => [e.pk, []]));
-  const isOn = (v: unknown) => v === true || /^(true|yes|selected|1)$/i.test(String(v ?? "").trim());
   for (const part of chunks(ecus.map((e) => e.pk), 150)) {
     const rows = await collect<any>(q(VeomEcuParameterDefinitions).where({ [PROP.defMapping[0]]: { $in: part } }).asyncIter());
     for (const d of rows) {
-      if (/^(deprecated|true|yes|1)$/i.test(String(pick(d, PROP.defDeprecated) ?? "").trim())) continue;
-      if (!isOn(pick(d, PROP.defSelected))) continue;
+      if (definitionDeprecated(pick(d, PROP.defDeprecated))) continue;
+      if (!detectionEnabled(pick(d, PROP.defSelected))) continue;
       const type = String(pick(d, PROP.defType) ?? "").trim() || "Enabled parameter";
       const list = out.get(String(pick(d, PROP.defMapping) ?? ""));
       if (list && type && !list.includes(type)) list.push(type);
     }
   }
   return out;
+}
+
+/** Keep individual records: two Software definitions may have different Product IDs. */
+export async function loadParameterDefinitions(ecu: Ecu): Promise<ParameterDefinition[]> {
+  const rows = await collect<any>(q(VeomEcuParameterDefinitions).where({ ecuMappingId: { $in: [ecu.pk] } }).asyncIter());
+  return rows.map(readDefinition).sort((a, b) => a.parameterType.localeCompare(b.parameterType)
+    || (a.productId ?? "").localeCompare(b.productId ?? "") || a.pk.localeCompare(b.pk));
+}
+
+/** Parameter edits persist independently of the unsaved Project scope draft. */
+export async function saveDetectionParameters(
+  mod: ModuleInfo, ecu: Ecu, definitions: ParameterDefinition[], selected: Record<string, boolean>,
+  onSaved: (definition: ParameterDefinition) => void,
+): Promise<void> {
+  // Even in a Container, the definitions belong to the mapping's Module.
+  const projectPk = mod.container ? mod.modules.find((m) => m.project === ecu.project)?.pk : mod.pk;
+  if (!projectPk) throw new Error(`Could not resolve the Module project for ${ecu.name}.`);
+  const changed = definitions.filter((d) => selected[d.pk] !== detectionEnabled(d.useForConfDetection));
+  if (changed.some((d) => typeof selected[d.pk] !== "boolean")) throw new Error("Every parameter must have a detection selection.");
+  let savedCount = 0;
+  try {
+    for (const definition of changed) {
+      // Preserve the latest other fields: omitting them can clear data in the backing function.
+      const fresh = readDefinition(await q(VeomEcuParameterDefinitions).fetchOne(definition.pk));
+      if (fresh.mappingPk !== ecu.pk) throw new Error("The parameter no longer belongs to this ECU mapping. Reopen its parameters.");
+      const enabled = selected[definition.pk];
+      if (definitionDeprecated(fresh.deprecated) && enabled) throw new Error("Deprecated definitions cannot be enabled for detection.");
+      if (detectionEnabled(fresh.useForConfDetection) !== enabled) {
+        const useForConfDetection = enabled ? "true" : "false";
+        await q(editVeomEcuParameterDefinitions).applyAction({
+          ecuParameterDefinition1: fresh.pk,
+          productId: fresh.productId,
+          parameterDescription: fresh.parameterDescription,
+          useForConfDetection,
+          deprecated: fresh.deprecated,
+          project: projectPk,
+        }, { $returnEdits: true });
+        fresh.useForConfDetection = useForConfDetection;
+        savedCount++;
+      }
+      // Record accepted rows immediately, so a partial failure can be retried or left safely.
+      onSaved(fresh);
+    }
+  } catch (error) {
+    throw new Error(`${savedCount ? `${savedCount} parameter change(s) saved. ` : ""}${errText(error)}${savedCount ? " Remaining changes are unsaved; retry or go Back. Saved changes will remain." : ""}`);
+  }
 }
 
 /**
