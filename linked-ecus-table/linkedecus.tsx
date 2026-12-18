@@ -182,7 +182,7 @@ export function LinkedEcusTable() {
     {!loading && !error && !project && <p className="lc-empty">{objectSet ? 'Select one Project Module.' : 'Bind Selected Project to the opened Project Module.'}</p>}
     {!loading && project && <div className="lt-scroll" tabIndex={0} role="region" aria-label="Linked ECUs table">
       <table className="lt-table"><thead><tr>
-        <th scope="col">Select</th><th scope="col">ECU</th><th scope="col">ECU family</th><th scope="col">Light detection</th>
+        <th scope="col"><span className="lc-sr">Select</span></th><th scope="col">ECU</th><th scope="col">ECU family</th><th scope="col">Light detection</th>
         <th scope="col">Parameter types selected for detection</th><th scope="col">Defined parameter types</th>
         <th scope="col">ECU aliases</th><th scope="col">IEA code</th><th scope="col">HW variant</th><th scope="col">Vehicle variant</th>
       </tr></thead><tbody>
