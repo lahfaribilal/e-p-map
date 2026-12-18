@@ -4,7 +4,7 @@ import { createRoot } from 'react-dom/client';
 import { client } from './linkedecusclient';
 import config from './linkedecus.config';
 import {
-  ROLE_LABEL, errText, loadSelectedProject, loadLinkedEcuRows,
+  ROLE_LABEL, errText, loadSelectedProject, loadLinkedEcuRows, summarizeDefinitions,
   loadParameterDefinitions, saveDetectionParameters, detectionEnabled, definitionDeprecated,
   type Ecu, type ModuleInfo, type ParameterDefinition, type TableRow,
 } from './linkedecus';
@@ -69,7 +69,7 @@ export function ParameterEditor({ project, ecu, onBack }: { project: ModuleInfo;
         <div><h2 ref={title} tabIndex={-1}>ECU Mapping · {ecu.name}</h2><p className="lc-project">{ecu.project}</p></div>
         <button type="button" className="lc-icon" aria-label="Back to table" onClick={back} disabled={saving}>×</button>
       </header>
-      <div className="lc-body" role="region" aria-label="ECU parameter definitions" tabIndex={0}>
+      <div className="lc-body" role="region" aria-label="ECU parameter definitions">
         <p className="lc-note">Select the parameters to use for configuration detection.</p>
         <p className="lc-note lc-setup">Back discards unsaved parameter edits. Saved parameters do not change the Project’s light detection roles.</p>
         {loading && <p className="lc-note lc-setup" role="status">Loading parameters…</p>}
@@ -124,9 +124,14 @@ export function LinkedEcusTable() {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [mapping, setMapping] = useState<Ecu | null>(null);
   const [loading, setLoading] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState('');
   const [requested, setRequested] = useState(0);
   const sequence = useRef(0);
+  const displayedSelection = useRef<typeof objectSet>(undefined);
+  const currentSelection = useRef(objectSet);
+  currentSelection.current = objectSet;
+  const completed = useRef<{ objectSet: typeof objectSet; refreshKey: typeof refreshKey; requested: number } | null>(null);
   const links = useRef(new Map<string, HTMLButtonElement>());
   const returnFocus = useRef<string | null>(null);
   useEffect(() => {
@@ -145,24 +150,34 @@ export function LinkedEcusTable() {
   useEffect(() => {
     // Defer external refreshes while the parameter draft is open.
     if (mapping) return;
+    const previous = completed.current;
+    if (previous && previous.objectSet === objectSet && previous.refreshKey === refreshKey && previous.requested === requested) return;
     let active = true;
     const request = ++sequence.current;
-    setLoading(true);
+    const keepTable = displayedSelection.current === objectSet;
+    setLoading(!keepTable);
+    setRefreshing(keepTable);
     setError('');
-    setProject(null);
-    setRows([]);
-    if (!objectSet) { setLoading(false); return; }
+    if (!keepTable) { setProject(null); setRows([]); }
+    if (!objectSet) { setLoading(false); setRefreshing(false); return; }
     void (async () => {
       try {
         const nextProject = await loadSelectedProject(objectSet);
         const nextRows = nextProject ? await loadLinkedEcuRows(nextProject) : [];
         if (!active || request !== sequence.current) return;
+        displayedSelection.current = objectSet;
         setProject(nextProject);
         setRows(nextRows);
         const keys = new Set(nextRows.map(row => row.ecu.pk));
         setSelected(previous => new Set([...previous].filter(key => keys.has(key))));
       } catch (cause) { if (active) setError(errText(cause)); }
-      finally { if (active) setLoading(false); }
+      finally {
+        if (active) {
+          completed.current = { objectSet, refreshKey, requested };
+          setLoading(false);
+          setRefreshing(false);
+        }
+      }
     })();
     return () => { active = false; };
   }, [objectSet, refreshKey, requested, mapping]);
@@ -175,12 +190,12 @@ export function LinkedEcusTable() {
   return <section className="lt-widget">
     <header className="lt-head"><h2>Linked ECUs List</h2><div>
       <span role="status">{selected.size ? selected.size + ' selected' : ''}</span>
-      <button type="button" className="lc-btn" disabled={loading || !objectSet} onClick={refresh}>Refresh</button>
+      <button type="button" className="lc-btn" disabled={loading || refreshing || !objectSet} onClick={refresh}>{refreshing ? 'Refreshing…' : 'Refresh'}</button>
     </div></header>
     {error && <p className="lc-error" role="alert">{error} <button type="button" className="lc-btn" onClick={refresh}>Retry</button></p>}
     {loading && <p className="lc-empty" role="status">Loading linked ECUs…</p>}
     {!loading && !error && !project && <p className="lc-empty">{objectSet ? 'Select one Project Module.' : 'Bind Selected Project to the opened Project Module.'}</p>}
-    {!loading && project && <div className="lt-scroll" tabIndex={0} role="region" aria-label="Linked ECUs table">
+    {project && <div className="lt-scroll" role="region" aria-label="Linked ECUs table">
       <table className="lt-table"><thead><tr>
         <th scope="col"><span className="lc-sr">Select</span></th><th scope="col">ECU</th><th scope="col">ECU family</th><th scope="col">Light detection</th>
         <th scope="col">Parameter types selected for detection</th><th scope="col">Defined parameter types</th>
@@ -200,9 +215,19 @@ export function LinkedEcusTable() {
       </tbody></table>
     </div>}
     {mapping && project && <MappingDialog key={project.pk + ':' + mapping.pk} project={project} ecu={mapping} onBack={() => {
+      const ecu = mapping;
+      const request = sequence.current;
+      const selection = objectSet;
+      returnFocus.current = ecu.pk;
       setMapping(null);
-      returnFocus.current = mapping.pk;
-      refresh();
+      // Only this mapping's definitions changed; keep the table and its scroll position.
+      void loadParameterDefinitions(ecu).then(definitions => {
+        if (sequence.current !== request || currentSelection.current !== selection) return;
+        const summary = summarizeDefinitions(definitions);
+        setRows(previous => previous.map(row => row.ecu.pk === ecu.pk ? { ...row, ...summary } : row));
+      }, cause => {
+        if (sequence.current === request && currentSelection.current === selection) setError('Could not refresh parameters: ' + errText(cause));
+      });
     }} />}
   </section>;
 }

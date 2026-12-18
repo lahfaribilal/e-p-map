@@ -4,7 +4,6 @@ import {
   VeomEcuParameterDefinitions, VeomEcuProjectMapping, VeomProjectModule,
 } from "@custom-widget/sdk";
 import { client } from "./linkedecusclient";
-import type { ObjectSet } from "@osdk/api";
 /* ================================================================== */
 /* Property names (the only place to adjust)                           */
 /* ================================================================== */
@@ -116,8 +115,16 @@ async function collect<T>(iter: AsyncIterable<T>): Promise<T[]> {
 /* Data                                                                */
 /* ================================================================== */
 
+/** Only depend on the page shape we consume, not a particular installed OSDK ObjectSet type. */
+export interface ProjectSelection {
+  fetchPage(options: { $pageSize: number }): PromiseLike<{
+    data: readonly { readonly $primaryKey: unknown }[];
+    nextPageToken?: unknown;
+  }>;
+}
+
 /** Read the host's selection directly; never silently choose one of several projects. */
-export async function loadSelectedProject(objectSet: ObjectSet<VeomProjectModule>): Promise<ModuleInfo | null> {
+export async function loadSelectedProject(objectSet: ProjectSelection): Promise<ModuleInfo | null> {
   const page = await objectSet.fetchPage({ $pageSize: 2 });
   if (page.data.length > 1 || page.nextPageToken) {
     throw new Error("Select exactly one Project Module to edit its light configuration scope.");

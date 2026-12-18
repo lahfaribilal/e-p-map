@@ -8,7 +8,7 @@ Bind Selected Project to an object set containing exactly the opened Project Mod
 
 Selection is local for now. Existing toolbar actions will not consume it until the actual Workshop selection bindings are supplied and implemented. No replacement toolbar or Action contracts are invented.
 
-refreshKey is an optional number input: increment after external scope or mapping saves. Refresh reloads Project roles, mappings, parameter summaries and linked variants. Returning from the parameter editor also refreshes. Host automatic-refresh bindings remain to be configured.
+refreshKey is an optional number input: increment after external scope or mapping saves. Refresh reloads Project roles, mappings, parameter summaries and linked variants. Returning from the parameter editor refreshes only that mapping's parameter summary, retaining the table, row selection and scroll position. Explicit full refreshes retain the visible table while data loads. Host automatic-refresh bindings remain to be configured.
 
 Module and Container roles use the existing scope widget rules independently. Parameter edits save immediately through editVeomEcuParameterDefinitions and do not change roles. Partial saves and metadata preservation follow the existing editor behavior.
 
@@ -21,9 +21,12 @@ No standalone HTML preview was created, per the user's instruction. Generated SD
 
 ## Verification
 
-Eight business mocks and two production React scenarios pass. Four TypeScript/TSX files parse. These checks use temporary installed TypeScript, React and jsdom tooling; they are not a generated-SDK typecheck or a live Foundry build.
+Eight business mocks, three production React scenarios and a structural selection-type regression pass. Four TypeScript/TSX files parse. These checks use temporary installed TypeScript, React and jsdom tooling; they are not a generated-SDK typecheck or a live Foundry build.
 
 Run tests with TypeScript available via TYPESCRIPT_PATH (or installed as typescript), and React, react-dom and jsdom resolvable (for example through NODE_PATH):
 
     node tests/business.cjs
     node tests/components.cjs
+    node tests/selection-types.cjs
+
+The selection loader consumes a minimal fetchPage contract to avoid coupling its input to a specific installed @osdk/api copy. The table and parameter scroll regions do not use tabindex zero.
