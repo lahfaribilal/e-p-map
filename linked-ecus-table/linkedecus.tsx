@@ -229,14 +229,12 @@ export function LinkedEcusTable() {
       <button type="button" className="lt-action modify" disabled={!singleMapping} onClick={() => requestAction('modifyMapping')}>Modify Mapping</button>
       <button type="button" className="lt-action edit" disabled={!singleMapping} onClick={() => requestAction('editEcuName')}>Edit ECU Name</button>
       <button type="button" className="lt-action delete" disabled={!singleMapping} onClick={() => requestAction('deleteMapping')}>Delete Mapping</button>
-    </div></header>
-    <div className="lt-tools">
       <span className="lt-status" role="status"><span className={refreshing || loading ? 'lt-spinner' : error ? 'lt-status-error' : 'lt-status-dot'} aria-hidden="true" />
         {loading ? 'Loading ECU mappings…' : refreshing ? 'Refreshing ECU mappings…' : error ? 'Update failed' : project ? 'Up to date' : 'No project selected'}</span>
       <button type="button" className="lt-refresh" aria-label="Refresh linked ECUs" title="Refresh now · Saved actions refresh automatically" disabled={loading || refreshing || !objectSet} onClick={refresh}>
         <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true"><path d="M20 7v5h-5M4 17v-5h5" /><path d="M19 11a7 7 0 0 0-12-5L4 9m16 6-3 3A7 7 0 0 1 5 13" /></svg>
       </button>
-    </div>
+    </div></header>
     {error && <p className="lc-error" role="alert">{error} <button type="button" className="lc-btn" onClick={refresh}>Retry</button></p>}
     {loading && <LoadingRows label="Loading linked ECUs and detection parameters…" />}
     {!loading && !error && !project && <p className="lc-empty">{objectSet ? 'Select one Project Module.' : 'Bind Selected Project to the opened Project Module.'}</p>}

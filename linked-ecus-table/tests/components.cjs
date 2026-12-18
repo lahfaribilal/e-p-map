@@ -102,6 +102,8 @@ assert.match(document.querySelector('.lt-module-group').textContent,/ModuleM1 EC
 assert.equal(document.querySelector('.lt-view'),null,'no column-view toggle');
 assert.equal(document.querySelectorAll('.lt-table thead th').length,10,'all nine columns and selection remain visible');
 assert.equal(document.querySelector('input[type="search"]'),null,'search is outside the requested scope');
+assert.ok(document.querySelector('.lt-toolbar .lt-refresh'),'refresh shares the action toolbar');
+assert.equal(document.querySelector('.lt-tools'),null,'no empty secondary toolbar row');
 assert.equal(document.querySelectorAll('.lt-table input').length,2,'all mappings remain visible');
 assert.equal(document.querySelector('.lt-table'),initialTable);
 console.log('PASS Container grouping retains all mappings and columns without view toggle or search');
