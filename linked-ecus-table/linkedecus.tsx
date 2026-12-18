@@ -4,7 +4,7 @@ import { createRoot } from 'react-dom/client';
 import { client } from './linkedecusclient';
 import config from './linkedecus.config';
 import {
-  ROLE_LABEL, errText, loadSelectedProject, loadLinkedEcuRows, summarizeDefinitions,
+  ROLE_LABEL, errText, loadSelectedProject, loadLinkedEcuRows, summarizeDefinitions, selectedMappingSet,
   loadParameterDefinitions, saveDetectionParameters, detectionEnabled, definitionDeprecated,
   type Ecu, type ModuleInfo, type ParameterDefinition, type TableRow,
 } from './linkedecus';
@@ -116,7 +116,7 @@ function MappingDialog({ project, ecu, onBack }: { project: ModuleInfo; ecu: Ecu
 }
 
 export function LinkedEcusTable() {
-  const { parameters } = useWidgetContext();
+  const { parameters, emitEvent } = useWidgetContext();
   const objectSet = parameters.values.selectedProject?.objectSet;
   const refreshKey = parameters.values.refreshKey;
   const [project, setProject] = useState<ModuleInfo | null>(null);
@@ -187,8 +187,23 @@ export function LinkedEcusTable() {
     if (checked) next.add(key); else next.delete(key);
     return next;
   });
+  const actionsReady = Boolean(project && objectSet && displayedSelection.current === objectSet && !loading && !refreshing && !error);
+  const selectedKeys = rows.filter(row => selected.has(row.ecu.pk)).map(row => row.ecu.pk);
+  const singleMapping = actionsReady && selectedKeys.length === 1;
+  const requestAction = (event: 'createMapping' | 'modifyMapping' | 'editEcuName' | 'deleteMapping') => {
+    if (!actionsReady || !objectSet) return;
+    if (event === 'createMapping') {
+      emitEvent('createMapping', { parameterUpdates: { actionProject: objectSet } });
+    } else if (singleMapping) {
+      emitEvent(event, { parameterUpdates: { actionProject: objectSet, selectedMappings: selectedMappingSet(selectedKeys) } });
+    }
+  };
   return <section className="lt-widget">
-    <header className="lt-head"><h2>Linked ECUs List</h2><div>
+    <header className="lt-head"><h2>{project?.container ? 'ECU linked to Container through Module' : 'Linked ECUs List'}</h2><div className="lt-toolbar">
+      <button type="button" className="lt-action create" disabled={!actionsReady} onClick={() => requestAction('createMapping')}>Create New Mapping</button>
+      <button type="button" className="lt-action modify" disabled={!singleMapping} onClick={() => requestAction('modifyMapping')}>Modify Mapping</button>
+      <button type="button" className="lt-action edit" disabled={!singleMapping} onClick={() => requestAction('editEcuName')}>Edit ECU Name</button>
+      <button type="button" className="lt-action delete" disabled={!singleMapping} onClick={() => requestAction('deleteMapping')}>Delete Mapping</button>
       <span role="status">{selected.size ? selected.size + ' selected' : ''}</span>
       <button type="button" className="lc-btn" disabled={loading || refreshing || !objectSet} onClick={refresh}>{refreshing ? 'Refreshing…' : 'Refresh'}</button>
     </div></header>

@@ -9,14 +9,15 @@ global.window=dom.window;global.document=dom.window.document;global.HTMLElement=
 dom.window.HTMLDialogElement.prototype.showModal=function(){this.open=true;};
 dom.window.HTMLDialogElement.prototype.close=function(){this.open=false;};
 const React=require('react');const {act}=React;const {createRoot}=require('react-dom/client');
-const objectSet={};const context={parameters:{values:{selectedProject:{objectSet},refreshKey:0}}};
+const events=[];
+const objectSet={};const context={emitEvent:(event,payload)=>events.push({event,payload}),parameters:{values:{selectedProject:{objectSet},refreshKey:0}}};
 const useContext=()=>context;useContext.withTypes=()=>useContext;
 const project={pk:'p',project:'M',container:false,modules:[]};
 const ecu={pk:'a',name:'CVM',project:'M',family:'Camera',displayAliases:['CVM_1'],ieaCodes:['2Y']};
 let definition={pk:'d',mappingPk:'a',parameterType:'Software',productId:'0A',deprecated:'false',useForConfDetection:'false'};
-let loads=0,saves=0,pendingRows=null;
-const services={summarizeDefinitions:rows=>({definedTypes:['Software'],selectedTypes:rows.some(d=>d.useForConfDetection==='true')?['Software']:[]}),ROLE_LABEL:{required:'Required'},errText:String,loadSelectedProject:async()=>project,
-loadLinkedEcuRows:async()=>{loads++;if(pendingRows)await pendingRows;return [{ecu,role:'required',selectedTypes:definition.useForConfDetection==='true'?['Software']:[],definedTypes:['Software'],hwVariants:['HW2'],vehicleVariants:[],variantError:''}];},
+let loads=0,saves=0,pendingRows=null,extraRows=false;
+const services={selectedMappingSet:keys=>({mappingKeys:[...keys]}),summarizeDefinitions:rows=>({definedTypes:['Software'],selectedTypes:rows.some(d=>d.useForConfDetection==='true')?['Software']:[]}),ROLE_LABEL:{required:'Required'},errText:String,loadSelectedProject:async()=>project,
+loadLinkedEcuRows:async()=>{loads++;if(pendingRows)await pendingRows;return [{ecu,role:'required',selectedTypes:definition.useForConfDetection==='true'?['Software']:[],definedTypes:['Software'],hwVariants:['HW2'],vehicleVariants:[],variantError:''}].concat(extraRows?[{ecu:{...ecu,pk:'b'},role:'required',selectedTypes:[],definedTypes:[],hwVariants:[],vehicleVariants:[],variantError:''}]:[]);},
 loadParameterDefinitions:async()=>[{...definition}],detectionEnabled:v=>v==='true',definitionDeprecated:v=>v==='true',
 saveDetectionParameters:async(p,e,rows,selected,onSaved)=>{saves++;definition={...definition,useForConfDetection:selected.d?'true':'false'};onSaved(definition);},};
 const exportsMock={};
@@ -35,11 +36,25 @@ const button=text=>[...document.querySelectorAll('button')].find(b=>b.textConten
 (async()=>{
 await act(async()=>{root.render(React.createElement(exportsMock.LinkedEcusTable));await flush();});
 assert.match(document.body.textContent,/None selected/);assert.match(document.body.textContent,/HW2/);
+assert.equal(document.querySelector('h2').textContent,'Linked ECUs List');
+assert.equal(button('Create New Mapping').disabled,false);
+for(const name of ['Modify Mapping','Edit ECU Name','Delete Mapping'])assert.equal(button(name).disabled,true);
+await click(button('Create New Mapping'));
+assert.equal(events.at(-1).event,'createMapping');
+assert.equal(events.at(-1).payload.parameterUpdates.actionProject,objectSet);
+assert.equal('selectedMappings' in events.at(-1).payload.parameterUpdates,false);
 const initialTable=document.querySelector('.lt-table');
 const initialLoads=loads;
 document.querySelector('.lt-scroll').scrollTop=100;
 await click(document.querySelector('.lt-table input'));
 assert.equal(loads,initialLoads,'checkbox selection must not reload data');
+for(const [name,event] of [['Modify Mapping','modifyMapping'],['Edit ECU Name','editEcuName'],['Delete Mapping','deleteMapping']]) {
+  assert.equal(button(name).disabled,false);await click(button(name));
+  assert.equal(events.at(-1).event,event);
+  assert.equal(events.at(-1).payload.parameterUpdates.actionProject,objectSet);
+  assert.deepEqual(events.at(-1).payload.parameterUpdates.selectedMappings.mappingKeys,['a']);
+}
+console.log('PASS toolbar events supply current Project and exact selected mapping; no Actions applied');
 await click(button('CVM'));assert.equal(document.querySelector('dialog').open,true);
 assert.equal(loads,initialLoads,'opening a mapping must not reload the table');
 assert.equal(document.querySelector('.lt-table'),initialTable);
@@ -64,5 +79,18 @@ assert.doesNotMatch(document.body.textContent,/Loading linked ECUs/);
 await act(async()=>{release();pendingRows=null;await flush();});
 assert.equal(document.querySelector('.lt-table'),initialTable);
 console.log('PASS pending background refresh retains visible table and scroll position');
+extraRows=true;project.container=true;
+await click(button('Refresh'));
+assert.equal(document.querySelector('h2').textContent,'ECU linked to Container through Module');
+const checks=document.querySelectorAll('.lt-table input');
+await click(checks[1]);
+for(const name of ['Modify Mapping','Edit ECU Name','Delete Mapping'])assert.equal(button(name).disabled,true);
+const eventCount=events.length;await click(button('Delete Mapping'));assert.equal(events.length,eventCount);
+await click(checks[0]);await click(button('Modify Mapping'));
+assert.deepEqual(events.at(-1).payload.parameterUpdates.selectedMappings.mappingKeys,['b'],'duplicate friendly names must transmit exact mapping key');
+await click(checks[1]);
+for(const name of ['Modify Mapping','Edit ECU Name','Delete Mapping'])assert.equal(button(name).disabled,true);
+await click(button('Create New Mapping'));assert.equal(events.at(-1).payload.parameterUpdates.actionProject,objectSet);
+console.log('PASS Container title, no-selection/multiselection gating, and duplicate ECU identity');
 await act(async()=>{root.unmount();});
 })().catch(error=>{console.error(error);process.exitCode=1;});

@@ -10,9 +10,9 @@ for (const name of ['linkedecus.ts','linkedecus.tsx','linkedecus.config.ts','lin
   assert.equal((result.diagnostics||[]).filter(d=>d.category===ts.DiagnosticCategory.Error).length,0,name);
 }
 const sdk=Object.fromEntries(['VeomProjectModule','VeomEcuProjectMapping','VeomEcuParameterDefinitions','editVeomEcuParameterDefinitions'].map(n=>[n,n]));
-let mappings=[],definitions=[],calls=[],maxLinks=0,activeLinks=0;
+let mappings=[],definitions=[],calls=[],maxLinks=0,activeLinks=0;const queries=[];
 const client=kind=>({
-  where: filter=>({async *asyncIter(){for(const row of kind==='VeomEcuProjectMapping'?mappings:definitions) if(Object.entries(filter).every(([key,p])=>p.$in.includes(row[key])))yield row;}}),
+  where: filter=>(queries.push({kind,filter}),{async *asyncIter(){for(const row of kind==='VeomEcuProjectMapping'?mappings:definitions) if(Object.entries(filter).every(([key,p])=>p.$in.includes(row[key])))yield row;}}),
   fetchOne:async key=>({...definitions.find(d=>d.$primaryKey===key)}),
   applyAction:async params=>{calls.push(params);Object.assign(definitions.find(d=>d.$primaryKey===params.ecuParameterDefinition1),params);return {type:'edits'};},
 });
@@ -66,6 +66,10 @@ await check('parameter action preserves metadata and targets owning Module from 
  const defs=await api.loadParameterDefinitions(row.ecu);
  await api.saveDetectionParameters({...project,container:true,modules:[{pk:'module',project:'M'}]},row.ecu,defs,{d:false},()=>{});
  assert.equal(calls.length,1);assert.equal(calls[0].project,'module');assert.equal(calls[0].productId,'01');assert.equal(calls[0].parameterDescription,'Keep me');assert.equal(calls[0].useForConfDetection,'false');
+});
+await check('action mapping object set filters exact primary keys',()=>{
+ api.selectedMappingSet(['key-a','key-b']);
+ assert.deepEqual(plain(queries.at(-1)),{kind:'VeomEcuProjectMapping',filter:{primaryKey_:{$in:['key-a','key-b']}}});
 });
 await check('empty Project yields an empty table',async()=>{
  mappings=[];assert.deepEqual(plain(await api.loadLinkedEcuRows(project)),[]);

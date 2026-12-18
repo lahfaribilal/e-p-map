@@ -119,3 +119,15 @@ html, body, #root { width: 100%; height: 100%; min-width: 0; min-height: 0; marg
 .lt-dialog { padding:0; width:min(720px,calc(100vw - 24px)); height:min(520px,calc(100dvh - 24px)); max-width:none; max-height:none; border:0; border-radius:8px; overflow:hidden; box-shadow:0 16px 48px #13233342; }
 .lt-dialog::backdrop { background:#2231418a; }
 .lt-widget button:focus-visible,.lt-widget input:focus-visible { outline:2px solid #1971be; outline-offset:2px; }
+
+/* Toolbar wraps within the host width; the table keeps its own scroll area. */
+.lt-head { flex-wrap:wrap; }
+.lt-head h2 { flex:1 1 220px; }
+.lt-head > .lt-toolbar { flex-wrap:wrap; justify-content:flex-end; gap:6px; }
+.lt-action { border:1px solid transparent; border-radius:16px; padding:5px 10px; font:inherit; font-size:12px; font-weight:600; cursor:pointer; }
+.lt-action.create { color:#376448; background:#e9f4ed; }
+.lt-action.modify { color:#764e1e; background:#fbedd9; }
+.lt-action.edit { color:#22578d; background:#edf5fd; }
+.lt-action.delete { color:#8e3b40; background:#fae9ea; }
+.lt-action:disabled { opacity:.45; cursor:default; }
+.lt-action:not(:disabled):hover { border-color:currentColor; }

@@ -355,3 +355,8 @@ export async function loadLinkedEcuRows(project: ModuleInfo): Promise<TableRow[]
   }
   return rows;
 }
+
+/** Action outputs identify the exact mapping by primary key, never its friendly name. */
+export function selectedMappingSet(keys: string[]) {
+  return q(VeomEcuProjectMapping).where({ primaryKey_: { $in: keys } });
+}
