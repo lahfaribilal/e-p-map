@@ -17,7 +17,7 @@ const ecu={pk:'a',name:'CVM',project:'M',family:'Camera',displayAliases:['CVM_1'
 let definition={pk:'d',mappingPk:'a',parameterType:'Software',productId:'0A',deprecated:'false',useForConfDetection:'false'};
 let loads=0,saves=0,pendingRows=null,extraRows=false;
 const services={selectedMappingSet:keys=>({mappingKeys:[...keys]}),summarizeDefinitions:rows=>({definedTypes:['Software'],selectedTypes:rows.some(d=>d.useForConfDetection==='true')?['Software']:[]}),ROLE_LABEL:{required:'Required'},errText:String,loadSelectedProject:async()=>project,
-loadLinkedEcuRows:async()=>{loads++;if(pendingRows)await pendingRows;return [{ecu,role:'required',selectedTypes:definition.useForConfDetection==='true'?['Software']:[],definedTypes:['Software'],hwVariants:['HW2'],vehicleVariants:[],variantError:''}].concat(extraRows?[{ecu:{...ecu,pk:'b'},role:'required',selectedTypes:[],definedTypes:[],hwVariants:[],vehicleVariants:[],variantError:''}]:[]);},
+loadLinkedEcuRows:async()=>{loads++;if(pendingRows)await pendingRows;return [{ecu,role:'required',selectedTypes:definition.useForConfDetection==='true'?['Software']:[],definedTypes:['Software'],hwVariants:['HW2'],vehicleVariants:[],variantError:''}].concat(extraRows?[{ecu:{...ecu,pk:'b',project:'ModuleBeta'},role:'required',selectedTypes:[],definedTypes:[],hwVariants:[],vehicleVariants:[],variantError:''}]:[]);},
 loadParameterDefinitions:async()=>[{...definition}],detectionEnabled:v=>v==='true',definitionDeprecated:v=>v==='true',
 saveDetectionParameters:async(p,e,rows,selected,onSaved)=>{saves++;definition={...definition,useForConfDetection:selected.d?'true':'false'};onSaved(definition);},};
 const exportsMock={};
@@ -34,7 +34,12 @@ const flush=()=>new Promise(r=>setTimeout(r,10));
 async function click(element){assert.ok(element);await act(async()=>{element.click();await flush();});}
 const button=text=>[...document.querySelectorAll('button')].find(b=>b.textContent===text);
 (async()=>{
+let releaseInitial;pendingRows=new Promise(resolve=>{releaseInitial=resolve;});
 await act(async()=>{root.render(React.createElement(exportsMock.LinkedEcusTable));await flush();});
+assert.equal(document.querySelectorAll('.lt-skeleton-row').length,6);
+assert.equal(document.querySelector('.lt-table'),null);
+await act(async()=>{releaseInitial();pendingRows=null;await flush();});
+console.log('PASS first load presents skeleton rows');
 assert.match(document.body.textContent,/None selected/);assert.match(document.body.textContent,/HW2/);
 assert.equal(document.querySelector('h2').textContent,'Linked ECUs List');
 assert.equal(button('Create New Mapping').disabled,false);
@@ -72,7 +77,7 @@ assert.equal(saves,1);assert.equal(document.querySelector('dialog'),null);assert
 assert.equal(document.querySelector('.lt-table'),initialTable);
 console.log('PASS external refresh defers while editing; Save returns and refreshes summaries');
 let release;pendingRows=new Promise(resolve=>{release=resolve;});
-await click(button('Refresh'));
+await click(document.querySelector('[aria-label="Refresh linked ECUs"]'));
 assert.equal(document.querySelector('.lt-table'),initialTable,'background refresh must not unmount the table');
 assert.equal(document.querySelector('.lt-scroll').scrollTop,100);
 assert.doesNotMatch(document.body.textContent,/Loading linked ECUs/);
@@ -80,7 +85,7 @@ await act(async()=>{release();pendingRows=null;await flush();});
 assert.equal(document.querySelector('.lt-table'),initialTable);
 console.log('PASS pending background refresh retains visible table and scroll position');
 extraRows=true;project.container=true;
-await click(button('Refresh'));
+await click(document.querySelector('[aria-label="Refresh linked ECUs"]'));
 assert.equal(document.querySelector('h2').textContent,'ECU linked to Container through Module');
 const checks=document.querySelectorAll('.lt-table input');
 await click(checks[1]);
@@ -92,5 +97,23 @@ await click(checks[1]);
 for(const name of ['Modify Mapping','Edit ECU Name','Delete Mapping'])assert.equal(button(name).disabled,true);
 await click(button('Create New Mapping'));assert.equal(events.at(-1).payload.parameterUpdates.actionProject,objectSet);
 console.log('PASS Container title, no-selection/multiselection gating, and duplicate ECU identity');
+assert.equal(document.querySelectorAll('.lt-module-group').length,2);
+assert.match(document.querySelector('.lt-module-group').textContent,/ModuleM1 ECUs/);
+await click(button('View: All columns'));
+assert.equal(document.querySelector('.lt-widget').classList.contains('lt-focused'),true);
+assert.equal(document.querySelectorAll('.lt-table thead th').length,10,'focus mode retains all columns in DOM');
+await click(button('View: Focused'));
+const search=document.querySelector('input[type="search"]');
+const setValue=Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype,'value').set;
+await click(checks[0]);
+await act(async()=>{setValue.call(search,'no-match');search.dispatchEvent(new dom.window.Event('input',{bubbles:true}));await flush();});
+assert.match(document.body.textContent,/No ECUs match/);
+assert.equal(button('Modify Mapping').disabled,true,'changing search clears hidden selection');
+assert.equal(document.querySelector('.lt-table'),initialTable);
+await act(async()=>{setValue.call(search,'ModuleBeta');search.dispatchEvent(new dom.window.Event('input',{bubbles:true}));await flush();});
+assert.equal(document.querySelectorAll('.lt-table input').length,1,'search includes owning Module');
+console.log('PASS Container grouping, focused view, Module search and hidden-selection clearing');
+await act(async()=>{setValue.call(search,'');search.dispatchEvent(new dom.window.Event('input',{bubbles:true}));await flush();});
+if(process.env.TABLE_SNAPSHOT)fs.writeFileSync(process.env.TABLE_SNAPSHOT,'<!doctype html><html><head><meta charset="utf-8"><style>'+fs.readFileSync(path.join(__dirname,'../linkedecus.css'),'utf8')+'</style></head><body>'+document.body.innerHTML+'</body></html>');
 await act(async()=>{root.unmount();});
 })().catch(error=>{console.error(error);process.exitCode=1;});
