@@ -143,7 +143,6 @@ export function LinkedEcusTable() {
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState('');
   const [requested, setRequested] = useState(0);
-  const [focused, setFocused] = useState(false);
   const sequence = useRef(0);
   const displayedSelection = useRef<typeof objectSet>(undefined);
   const currentSelection = useRef(objectSet);
@@ -222,7 +221,7 @@ export function LinkedEcusTable() {
       emitEvent(event, { parameterUpdates: { actionProject: objectSet, selectedMappings: selectedMappingSet(selectedKeys) } });
     }
   };
-  return <section className={'lt-widget' + (focused ? ' lt-focused' : '') + (refreshing ? ' lt-refreshing' : '')}>
+  return <section className={'lt-widget' + (refreshing ? ' lt-refreshing' : '')}>
     {refreshing && <div className="lt-progress" aria-hidden="true" />}
     <header className="lt-head"><div className="lt-title"><span className="lt-title-icon" aria-hidden="true">▤</span><h2>{project?.container ? 'ECU linked to Container through Module' : 'Linked ECUs List'}</h2>
       {project && <span className="lt-count">{rows.length} ECUs{project.container ? ` · ${moduleCount} Modules` : ''}</span>}</div><div className="lt-toolbar">
@@ -232,7 +231,6 @@ export function LinkedEcusTable() {
       <button type="button" className="lt-action delete" disabled={!singleMapping} onClick={() => requestAction('deleteMapping')}>Delete Mapping</button>
     </div></header>
     <div className="lt-tools">
-      <button type="button" className="lt-view" aria-pressed={focused} title="Focused view hides aliases, IEA code and variants" onClick={() => setFocused(value => !value)}>View: {focused ? 'Focused' : 'All columns'}</button>
       <span className="lt-status" role="status"><span className={refreshing || loading ? 'lt-spinner' : error ? 'lt-status-error' : 'lt-status-dot'} aria-hidden="true" />
         {loading ? 'Loading ECU mappings…' : refreshing ? 'Refreshing ECU mappings…' : error ? 'Update failed' : project ? 'Up to date' : 'No project selected'}</span>
       <button type="button" className="lt-refresh" aria-label="Refresh linked ECUs" title="Refresh now · Saved actions refresh automatically" disabled={loading || refreshing || !objectSet} onClick={refresh}>
@@ -265,7 +263,7 @@ export function LinkedEcusTable() {
     </div>}
     {project && <footer className="lt-foot"><span role="status">{selectedKeys.length ? `${selectedKeys.length} selected` : `${rows.length} mappings`}
       {selectedKeys.length > 0 && <button type="button" onClick={() => setSelected(new Set())}>Clear selection</button>}</span>
-      <span>{selectedKeys.length > 1 ? 'Select one mapping to use its actions' : focused ? 'Aliases, IEA and variants hidden' : 'Select a row for mapping actions'}</span></footer>}
+      <span>{selectedKeys.length > 1 ? 'Select one mapping to use its actions' : 'Select a row for mapping actions'}</span></footer>}
     {mapping && project && <MappingDialog key={project.pk + ':' + mapping.pk} project={project} ecu={mapping} onBack={() => {
       const ecu = mapping;
       const request = sequence.current;

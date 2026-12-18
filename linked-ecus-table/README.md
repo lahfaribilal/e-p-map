@@ -32,7 +32,7 @@ The later UX proposal is local under workspace specs; no preview is included in 
 
 ## Table presentation
 
-All nine columns are shown by default, with a 1040px minimum width. Focused view hides aliases, IEA and variants; switch to All columns to restore them. Containers group rows under prominent Module headings. Long value lists expand in place. No search bar is included. Create uses solid green; Modify amber, Edit ECU Name blue and Delete red use restrained tinted outlines. Labels and existing event payloads remain unchanged.
+All nine columns are always shown, with a 1040px minimum width. No column-view toggle is included. Containers group rows under prominent Module headings. Long value lists expand in place. No search bar is included. Create uses solid green; Modify amber, Edit ECU Name blue and Delete red use restrained tinted outlines. Labels and existing event payloads remain unchanged.
 
 Initial loading uses skeleton rows. Background refresh keeps rows, selection and scroll visible with a progress line. A compact accessible refresh icon remains available. Existing Workshop bindings require no changes. No tabindex zero was introduced; animations respect reduced-motion preferences.
 

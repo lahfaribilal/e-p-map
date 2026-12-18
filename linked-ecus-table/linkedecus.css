@@ -101,7 +101,6 @@ html, body, #root { width: 100%; height: 100%; min-width: 0; min-height: 0; marg
 .lt-action:disabled { opacity:.42; cursor:default; }
 .lt-action:not(:disabled):hover { filter:brightness(.96); }
 .lt-tools { display:flex; align-items:center; flex-wrap:wrap; gap:8px; padding:0 16px 12px; flex:none; }
-.lt-view { border:0; background:#f0f4f5; border-radius:5px; padding:7px 9px; color:#49616c; font:inherit; font-size:11px; cursor:pointer; }
 .lt-status { margin-left:auto; display:flex; align-items:center; gap:6px; font-size:11px; color:#6e828b; }
 .lt-status-dot,.lt-status-error { width:6px; height:6px; border-radius:50%; background:#3b9474; }
 .lt-status-error { background:#b75444; }
@@ -154,8 +153,6 @@ html, body, #root { width: 100%; height: 100%; min-width: 0; min-height: 0; marg
 .lt-foot { flex:none; display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:6px; padding:10px 16px; background:#fbfcfc; border-top:1px solid #e6edef; color:#768993; font-size:11px; }
 .lt-foot button { margin-left:10px; padding:0; border:0; background:none; color:#246a80; font:inherit; text-decoration:underline; cursor:pointer; }
 .lt-empty { padding:32px!important; color:#6e828b; }
-.lt-focused .lt-table { min-width:650px; }
-.lt-focused .lt-table tr > :nth-child(n+7) { display:none; }
 .lt-progress { position:absolute; top:0; left:0; right:0; height:2px; overflow:hidden; z-index:4; }
 .lt-progress::after { content:""; display:block; height:100%; width:35%; background:#28917a; animation:lt-travel 1.3s ease-in-out infinite; }
 .lt-loading { flex:1; min-height:0; overflow:hidden; border-top:1px solid #e2eaed; padding:4px 16px; }

@@ -99,14 +99,12 @@ await click(button('Create New Mapping'));assert.equal(events.at(-1).payload.par
 console.log('PASS Container title, no-selection/multiselection gating, and duplicate ECU identity');
 assert.equal(document.querySelectorAll('.lt-module-group').length,2);
 assert.match(document.querySelector('.lt-module-group').textContent,/ModuleM1 ECUs/);
-await click(button('View: All columns'));
-assert.equal(document.querySelector('.lt-widget').classList.contains('lt-focused'),true);
-assert.equal(document.querySelectorAll('.lt-table thead th').length,10,'focus mode retains all columns in DOM');
-await click(button('View: Focused'));
+assert.equal(document.querySelector('.lt-view'),null,'no column-view toggle');
+assert.equal(document.querySelectorAll('.lt-table thead th').length,10,'all nine columns and selection remain visible');
 assert.equal(document.querySelector('input[type="search"]'),null,'search is outside the requested scope');
 assert.equal(document.querySelectorAll('.lt-table input').length,2,'all mappings remain visible');
 assert.equal(document.querySelector('.lt-table'),initialTable);
-console.log('PASS Container grouping and focused view retain all mappings without search');
+console.log('PASS Container grouping retains all mappings and columns without view toggle or search');
 if(process.env.TABLE_SNAPSHOT)fs.writeFileSync(process.env.TABLE_SNAPSHOT,'<!doctype html><html><head><meta charset="utf-8"><style>'+fs.readFileSync(path.join(__dirname,'../linkedecus.css'),'utf8')+'</style></head><body>'+document.body.innerHTML+'</body></html>');
 await act(async()=>{root.unmount();});
 })().catch(error=>{console.error(error);process.exitCode=1;});
