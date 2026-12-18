@@ -20,7 +20,7 @@
     #project-summary { box-sizing: border-box; height: 100%; overflow: auto; padding: 24px; border: 1px solid #d7dfe7; border-radius: 8px; background: #fff; }
     #project-summary h1 { font-size: 20px; margin: 0 0 8px; }
     #project-summary ul { padding-left: 20px; }
-    .preview-stage.narrow #scope-table { min-width: 560px; }
+    .preview-stage.narrow #scope-table { min-width: 480px; }
     .preview-stage.narrow .lc-head, .preview-stage.narrow .lc-body, .preview-stage.narrow .lc-foot { padding-left: 12px; padding-right: 12px; }
     .preview-stage.narrow .lc-project { overflow-wrap: anywhere; }
     @media (prefers-reduced-motion: reduce) { .preview-stage { transition: none; } }
@@ -57,7 +57,7 @@
         <div><h2 id="scope-title">Edit Light Conf Scope</h2><p class="lc-project"><span class="lc-module" id="project-kind"></span><span id="project-name"></span></p></div>
         <button type="button" class="lc-icon" id="close-scope" aria-label="Close and discard changes">×</button>
       </header>
-      <div class="lc-body" role="region" aria-label="ECU scope and detection parameters" tabindex="0">
+      <div class="lc-body" role="region" aria-label="ECU scope and detection parameters">
         <p class="lc-note">Required ECUs must match. Optional ECUs are checked when the expected and observed references are available.</p>
         <p class="lc-note" id="container-note" hidden>ECUs from different modules can have different roles.</p>
         <div class="lc-grid">
@@ -81,7 +81,7 @@
     </section>
     <section class="lc-card" id="mapping" aria-labelledby="mapping-title" hidden>
       <header class="lc-head"><div><h2 id="mapping-title" tabindex="-1">ECU Mapping</h2><p class="lc-project" id="mapping-project"></p></div><button type="button" class="lc-icon" id="close-mapping" aria-label="Back to scope">×</button></header>
-      <div class="lc-body" role="region" aria-label="ECU parameter definitions" tabindex="0"><p class="lc-note">Select the parameters to use for configuration detection.</p><p class="lc-note lc-setup">Saving parameters keeps your unsaved ECU roles. Back discards parameter edits that have not been saved.</p><div class="lc-grid lc-parameters"><table aria-label="ECU parameter definitions"><thead><tr><th scope="col">Parameter type</th><th scope="col">Product ID</th><th scope="col">Use for Conf Detection</th></tr></thead><tbody id="parameter-rows"></tbody></table></div></div>
+      <div class="lc-body" role="region" aria-label="ECU parameter definitions"><p class="lc-note">Select the parameters to use for configuration detection.</p><p class="lc-note lc-setup">Saving parameters keeps your unsaved ECU roles. Back discards parameter edits that have not been saved.</p><div class="lc-grid lc-parameters"><table aria-label="ECU parameter definitions"><thead><tr><th scope="col">Parameter type</th><th scope="col">Product ID</th><th scope="col">Use for Conf Detection</th></tr></thead><tbody id="parameter-rows"></tbody></table></div></div>
       <footer class="lc-foot"><button type="button" class="lc-btn" id="back-mapping">Back</button><button type="button" class="lc-btn primary" id="save-mapping" disabled>Save parameters</button></footer>
     </section>
   </main>

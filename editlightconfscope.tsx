@@ -13,6 +13,14 @@ import "./editlightconfscope.css";
 const useWidgetContext = useFoundryWidgetContext.withTypes<typeof EditLightConfScopeConfig>();
 const sameRoles = (a: Record<string, Role>, b: Record<string, Role>) => Object.keys(a).length === Object.keys(b).length && Object.keys(a).every((k) => a[k] === b[k]);
 
+function LoadingRows({ label }: { label: string }) {
+  return <div className="lc-loading" role="status"><span className="lc-sr">{label}</span>
+    <div aria-hidden="true">{Array.from({ length: 5 }, (_, row) => <div className="lc-skeleton-row" key={row}>
+      {Array.from({ length: 3 }, (_, cell) => <span key={cell} className="lc-skeleton" />)}
+    </div>)}</div>
+  </div>;
+}
+
 export function ParameterEditor({ project, ecu, onBack }: { project: ModuleInfo; ecu: Ecu; onBack: () => void }) {
   const [definitions, setDefinitions] = useState<ParameterDefinition[]>([]);
   const [selected, setSelected] = useState<Record<string, boolean>>({});
@@ -66,14 +74,15 @@ export function ParameterEditor({ project, ecu, onBack }: { project: ModuleInfo;
 
   return (
     <div className="lc-card">
+      {saving && <div className="lc-progress" aria-hidden="true" />}
       <header className="lc-head">
         <div><h2 ref={title} tabIndex={-1}>ECU Mapping · {ecu.name}</h2><p className="lc-project">{ecu.project}</p></div>
         <button type="button" className="lc-icon" aria-label="Back to scope" onClick={back} disabled={saving}>×</button>
       </header>
-      <div className="lc-body" role="region" aria-label="ECU parameter definitions" tabIndex={0}>
+      <div className="lc-body" role="region" aria-label="ECU parameter definitions">
         <p className="lc-note">Select the parameters to use for configuration detection.</p>
         <p className="lc-note lc-setup">Saving parameters keeps your unsaved ECU roles. Back discards parameter edits that have not been saved.</p>
-        {loading && <p className="lc-note lc-setup" role="status">Loading parameters…</p>}
+        {loading && <LoadingRows label="Loading parameter definitions…" />}
         {error && <p className="lc-error" role="alert">{error} {!definitions.length && <button type="button" className="lc-btn" onClick={() => void load()} disabled={loading}>Retry</button>}</p>}
         {!loading && <div className="lc-grid lc-parameters">
           <table aria-label="ECU parameter definitions">
@@ -234,6 +243,7 @@ export function ScopeEditor({ project }: { project: ModuleInfo }) {
 
   return (
     <div className="lc-card">
+      {(saving || refreshing) && <div className="lc-progress" aria-hidden="true" />}
       <header className="lc-head">
         <div>
           <h2 id="lc-title">Edit Light Conf Scope</h2>
@@ -247,8 +257,8 @@ export function ScopeEditor({ project }: { project: ModuleInfo }) {
         <button type="button" className="lc-icon" aria-label="Close and discard changes" onClick={cancel} disabled={saving}>×</button>
       </header>
 
-      <div ref={scopeBody} className="lc-body" role="region" aria-label="ECU scope and detection parameters" tabIndex={0}>
-        {loading && <p className="lc-note" role="status">Loading ECUs…</p>}
+      <div ref={scopeBody} className="lc-body" role="region" aria-label="ECU scope and detection parameters">
+        {loading && <LoadingRows label="Loading ECUs and detection parameters…" />}
         {error && <p className="lc-error" role="alert">{error}</p>}
         {refreshError && <p className="lc-error" role="alert">{refreshError} <button type="button" className="lc-btn" onClick={() => void refreshWarning()} disabled={refreshing}>Retry refresh</button></p>}
 
@@ -359,7 +369,7 @@ export function EditLightConfScope() {
   const pending = selection.objectSet !== objectSet;
   return (
     <>
-      {pending && <div className="lc-card"><p className="lc-empty" role="status">Loading selected Project…</p></div>}
+      {pending && <div className="lc-card"><header className="lc-head"><h2>Edit Light Conf Scope</h2></header><div className="lc-body"><LoadingRows label="Loading selected Project…" /></div></div>}
       {!pending && selection.error && <div className="lc-card"><p className="lc-error" role="alert">{selection.error}</p></div>}
       {!pending && !selection.error && !selection.project && <div className="lc-card"><p className="lc-empty">Select a Project Module to edit its light configuration scope.</p></div>}
       {selection.project && (
